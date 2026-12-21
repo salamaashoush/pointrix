@@ -1,8 +1,11 @@
-// Sortable list — drag items to reorder with smooth animations
-// Supports cross-container drag via the `group` option
+// Sortable lists and grids, with transfers between containers that share a `group`
 
-import { Draggable, DragEvent, DragOptions } from './drag'
+import { Draggable } from './drag'
+import type { DragEvent } from './drag'
 import { prefersReducedMotion } from './types'
+import type { Modifier } from './types'
+import { autoScroll } from './modifiers/auto-scroll'
+import type { AutoScrollOptions } from './modifiers/auto-scroll'
 import {
   setSortableItemAttrs,
   clearSortableItemAttrs,
@@ -18,8 +21,8 @@ export interface SortableOptions {
   aria?: boolean
   /** CSS selector for draggable items within the container (default: direct children) */
   items?: string
-  /** Axis of sorting: 'y' for vertical lists, 'x' for horizontal (default: 'y') */
-  axis?: 'x' | 'y'
+  /** 'y' for vertical lists (default), 'x' for horizontal ones, 'xy' for grids and wrapping rows */
+  axis?: 'x' | 'y' | 'xy'
   /** CSS selector for drag handle within each item (optional) */
   handle?: string
   /** Animation duration in ms for items shifting out of the way (default: 200) */
@@ -55,10 +58,31 @@ export interface SortableOptions {
    * Defaults to reading `data-sortable-id` or the element's `id` attribute.
    */
   id?: (el: HTMLElement) => string
+  /**
+   * Move the elements when an item is dropped (default true). Set it to false
+   * when a framework renders the list from state: the events report the new
+   * order, and you update the state.
+   */
+  updateDOM?: boolean
+  /** Scroll the list and the page while dragging near an edge (default true). */
+  autoScroll?: boolean | AutoScrollOptions
+  /**
+   * Sorting with the keyboard: Space or Enter picks up and drops, arrows
+   * move, Escape cancels. On by default unless `aria` is false.
+   */
+  keyboard?: boolean
+  /** Hold time in ms before a drag starts. With `touchAction: 'pan-y'`, a touch list can still scroll. */
+  holdDelay?: number
+  /** CSS touch-action of the items (default 'none') */
+  touchAction?: string
+  /** Destroy the sortable when this signal aborts. */
+  signal?: AbortSignal
   /** Called when order changes during drag (within same container) */
   onSort?: (event: SortEvent) => void
   /** Called when drag ends and order is finalized */
   onSortEnd?: (event: SortEvent) => void
+  /** Called when a drag is cancelled and the list goes back to how it was */
+  onSortCancel?: (item: HTMLElement) => void
   /** Called when an item is added from another sortable */
   onAdd?: (event: SortTransferEvent) => void
   /** Called when an item is removed to another sortable */
@@ -91,706 +115,762 @@ export interface SortTransferEvent {
   itemId?: string
 }
 
-interface ItemState {
-  el: HTMLElement
-  rect: DOMRect
-  originalIndex: number
+const PLACEHOLDER = 'sortable-placeholder'
+const EASE = 'cubic-bezier(0.25, 1, 0.5, 1)'
+const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary'
+
+const groups = new Map<string, Set<Sortable>>()
+
+function siblings(self: Sortable, group: string): Sortable[] {
+  const members = groups.get(group)
+  return members ? [...members].filter((m) => m !== self) : []
 }
 
-// Static group registry
-const groupRegistry = new Map<string, Set<Sortable>>()
+type ResolvedOptions = SortableOptions &
+  Required<Pick<SortableOptions, 'axis' | 'animationDuration' | 'dragClass' | 'hoverClass' | 'dragZIndex' | 'aria'>>
 
-function registerGroup(group: string, instance: Sortable) {
-  if (!groupRegistry.has(group)) groupRegistry.set(group, new Set())
-  groupRegistry.get(group)!.add(instance)
-}
-
-function unregisterGroup(group: string, instance: Sortable) {
-  const set = groupRegistry.get(group)
-  if (set) {
-    set.delete(instance)
-    if (set.size === 0) groupRegistry.delete(group)
-  }
-}
-
-function getGroupMembers(group: string): Sortable[] {
-  const set = groupRegistry.get(group)
-  return set ? Array.from(set) : []
-}
-
-// ─── Cross-container rect cache ─────────────────────────────────────────
-// findTargetContainer runs every drag frame in group mode. Without this
-// cache, each frame calls getBoundingClientRect on every sibling container
-// — a forced-sync-layout per member per frame.
-//
-// At drag start we snapshot all group members' rects and listen for
-// scroll/resize. On any such event we refresh all cached rects at once.
-let _activeGroupDragCount = 0
-const _groupRectRefreshers: Set<() => void> = new Set()
-
-function _handleGroupInvalidate() {
-  for (const fn of _groupRectRefreshers) fn()
-}
-
-function _addGroupScrollListener() {
-  if (typeof window === 'undefined') return
-  if (_activeGroupDragCount === 0) {
-    window.addEventListener('scroll', _handleGroupInvalidate, { passive: true, capture: true })
-    window.addEventListener('resize', _handleGroupInvalidate, { passive: true })
-  }
-  _activeGroupDragCount++
-}
-
-function _removeGroupScrollListener() {
-  if (_activeGroupDragCount > 0) _activeGroupDragCount--
-  if (_activeGroupDragCount === 0 && typeof window !== 'undefined') {
-    window.removeEventListener('scroll', _handleGroupInvalidate, { capture: true } as AddEventListenerOptions)
-    window.removeEventListener('resize', _handleGroupInvalidate)
-  }
+/** Everything that exists only while an item is being moved. */
+interface Sort {
+  item: HTMLElement
+  from: number
+  to: number
+  items: HTMLElement[]
+  rects: DOMRect[]
+  /** The transform each item was last given, so only the ones that change are written. */
+  shifts: string[]
+  /** Items run right to left, or bottom to top. */
+  reversed: boolean
+  keyboard: boolean
+  position: string
+  target: Sortable | null
+  targetIndex: number
+  /** Rects of the containers this item can also go to, by sortable. */
+  containers: Map<Sortable, DOMRect>
+  listeners: AbortController
 }
 
 export class Sortable {
   readonly container: HTMLElement
-  private options: Required<Omit<SortableOptions, 'group' | 'dragZIndex' | 'id' | 'rectChecker'>> & {
-    group: string
-    dragZIndex: string
-    id: ((el: HTMLElement) => string) | null
-    rectChecker: ((el: HTMLElement) => DOMRect) | null
-  }
-  /** Draggable bound to each item; indexed by the item element for O(1) lookup. */
-  private draggableMap: Map<HTMLElement, Draggable> = new Map()
-  private itemStates: ItemState[] = []
-  private dragItem: HTMLElement | null = null
-  private dragIndex = -1
-  private currentIndex = -1
-  // Cross-container state
-  private targetSortable: Sortable | null = null
-  private targetIndex = -1
+  private options: ResolvedOptions
+  /** Filled on first touch: a list of thousands should not pay for drags that never happen. */
+  private draggables = new Map<HTMLElement, Draggable>()
+  private known = new Set<HTMLElement>()
+  private itemsCache: HTMLElement[] | null = null
+  private sort: Sort | null = null
   private placeholder: HTMLElement | null = null
+  private settling: (() => void) | null = null
   private _enabled = true
-  /** Cached result of getItems() — invalidated when items are added/removed. */
-  private _itemsCache: HTMLElement[] | null = null
-  /**
-   * Cached container rect for cross-container hit testing. Populated at drag
-   * start, invalidated on scroll/resize. Saves one getBoundingClientRect per
-   * group member per drag frame.
-   */
-  private _containerRect: DOMRect | null = null
-  private _refreshRect = () => {
-    this._containerRect = this.options.rectChecker
-      ? this.options.rectChecker(this.container)
-      : this.container.getBoundingClientRect()
-  }
-
-  /** Resolve a rect for any element through this sortable's rectChecker. */
-  private getRect(el: HTMLElement): DOMRect {
-    return this.options.rectChecker ? this.options.rectChecker(el) : el.getBoundingClientRect()
-  }
+  private bound = new AbortController()
+  private observer: MutationObserver | null = null
+  private scroller: Modifier | null = null
 
   get enabled(): boolean {
     return this._enabled
   }
   set enabled(value: boolean) {
     this._enabled = value
+    for (const d of this.draggables.values()) d.enabled = value
+    if (!value) this.cancel()
+  }
+
+  get interacting(): boolean {
+    return this.sort !== null
   }
 
   constructor(container: HTMLElement, options: SortableOptions = {}) {
     this.container = container
     this.options = {
-      items: options.items ?? '',
+      ...options,
       axis: options.axis ?? 'y',
-      handle: options.handle ?? '',
       animationDuration: options.animationDuration ?? 200,
       dragClass: options.dragClass ?? 'sortable-dragging',
       hoverClass: options.hoverClass ?? 'sortable-hover',
       dragZIndex: options.dragZIndex ?? '9999',
-      group: options.group ?? '',
-      id: options.id ?? null,
-      rectChecker: options.rectChecker ?? null,
-      onSort: options.onSort ?? (() => {}),
-      onSortEnd: options.onSortEnd ?? (() => {}),
-      onAdd: options.onAdd ?? (() => {}),
-      onRemove: options.onRemove ?? (() => {}),
       aria: options.aria ?? true,
     }
+    this.joinGroup(this.options.group)
+    if (this.options.aria) setSortableContainerAttrs(container)
+    this.refresh()
 
-    if (this.options.group) {
-      registerGroup(this.options.group, this)
+    const { signal } = this.bound
+    // Capture runs before the item sees the event, in time to give it its Draggable.
+    container.addEventListener('pointerdown', this.prepare, { signal, capture: true })
+    container.addEventListener('keydown', this.onKeyDown, { signal })
+    container.addEventListener(
+      'focusout',
+      () => {
+        if (this.sort?.keyboard) this.finish(false)
+      },
+      { signal },
+    )
+
+    if (options.touchAction && options.touchAction !== 'none') {
+      // The browser asks who may block a scroll before the first pointer event,
+      // so this cannot wait for the item's Draggable.
+      container.addEventListener(
+        'touchmove',
+        (e) => {
+          if (this.sort && !this.sort.keyboard && e.cancelable) e.preventDefault()
+        },
+        { signal, passive: false },
+      )
     }
 
-    // ARIA container role
-    if (this.options.aria) {
-      setSortableContainerAttrs(container)
+    // Frameworks add and remove items without telling us.
+    if (typeof MutationObserver !== 'undefined') {
+      this.observer = new MutationObserver(() => {
+        if (!this.sort) this.refresh()
+      })
+      this.observe()
     }
+    if (options.signal?.aborted) this.destroy()
+    else options.signal?.addEventListener('abort', () => this.destroy(), { once: true })
+  }
 
-    this.setup()
+  private observe(): void {
+    this.observer?.observe(this.container, { childList: true, subtree: !!this.options.items })
+  }
+
+  private joinGroup(group: string | undefined): void {
+    if (!group) return
+    let members = groups.get(group)
+    if (!members) groups.set(group, (members = new Set()))
+    members.add(this)
+  }
+
+  private leaveGroup(group: string | undefined): void {
+    const members = group ? groups.get(group) : undefined
+    members?.delete(this)
+    if (members?.size === 0) groups.delete(group!)
+  }
+
+  private getRect(el: HTMLElement): DOMRect {
+    return this.options.rectChecker ? this.options.rectChecker(el) : el.getBoundingClientRect()
   }
 
   getItems(): HTMLElement[] {
-    if (this._itemsCache) return this._itemsCache
-    const items = this.options.items
-      ? Array.from(this.container.querySelectorAll<HTMLElement>(this.options.items + ':not(.sortable-placeholder)'))
-      : (Array.from(this.container.children).filter(
-          (el) => !el.classList.contains('sortable-placeholder'),
-        ) as HTMLElement[])
-    this._itemsCache = items
-    return items
+    if (this.itemsCache) return this.itemsCache
+    const { items } = this.options
+    const found = items ? this.container.querySelectorAll<HTMLElement>(items) : this.container.children
+    const list = (Array.from(found) as HTMLElement[]).filter((el) => !el.classList.contains(PLACEHOLDER))
+    this.itemsCache = list
+    return list
   }
 
-  /** Invalidate the items cache — call after DOM mutations that add/remove items. */
-  private invalidateItemsCache(): void {
-    this._itemsCache = null
-  }
-
-  /** Return the stable id for an item, if an `id` option was configured. */
-  private idOf(el: HTMLElement | undefined | null): string | undefined {
-    if (!el || !this.options.id) return undefined
-    return this.options.id(el)
-  }
-
-  /** Build the `order` array of ids for the current items — only when `id` is set. */
-  private orderOf(items: HTMLElement[]): string[] | undefined {
-    const idFn = this.options.id
-    if (!idFn) return undefined
-    const out: string[] = []
-    out.length = items.length
-    for (let i = 0; i < items.length; i++) out[i] = idFn(items[i])
-    return out
-  }
-
-  /** Create a Draggable for a single item, bound to this sortable's handlers. */
-  private createDraggable(item: HTMLElement): Draggable {
-    const dragOpts: DragOptions = {
-      aria: false, // Sortable manages its own ARIA
-      axis: this.options.group ? undefined : this.options.axis,
-      handle: this.options.handle || undefined,
-      // Inherit custom geometry so each item's Draggable measures through
-      // the same resolver (bounds, dropzone hit tests, etc.).
-      rectChecker: this.options.rectChecker ?? undefined,
-      onDragStart: (e) => this.handleDragStart(item, e),
-      onDragMove: (e) => this.handleDragMove(item, e),
-      onDragEnd: (e) => this.handleDragEnd(item, e),
-    }
-    return new Draggable(item, dragOpts)
-  }
-
-  /**
-   * Diff-based setup: create Draggables for new items, destroy for removed.
-   * Leaves existing bindings untouched. O(added + removed) instead of O(all).
-   */
-  private setup() {
-    this.invalidateItemsCache()
-    const items = this.getItems()
-    const seen = new Set(items)
-
-    // Destroy bindings for items no longer in the container
-    for (const [el, drag] of this.draggableMap) {
-      if (!seen.has(el)) {
-        drag.destroy()
-        this.draggableMap.delete(el)
-      }
-    }
-
-    // Create bindings for new items
-    for (const item of items) {
-      if (!this.draggableMap.has(item)) {
-        this.draggableMap.set(item, this.createDraggable(item))
-      }
-    }
-
-    // Refresh ARIA (positions change with reorders)
-    if (this.options.aria) {
-      for (let i = 0; i < items.length; i++) {
-        setSortableItemAttrs(items[i], i, items.length)
-      }
-    }
-  }
-
-  /**
-   * Lightweight refresh used after same-container reorder: ARIA + cache only.
-   * No draggable bindings touched (elements haven't changed, just their order).
-   */
-  private refreshAfterReorder(): void {
-    this.invalidateItemsCache()
-    if (!this.options.aria) return
-    const items = this.getItems()
-    for (let i = 0; i < items.length; i++) {
-      setSortableItemAttrs(items[i], i, items.length)
-    }
-  }
-
-  private handleDragStart(item: HTMLElement, _e: DragEvent) {
-    if (!this._enabled) return
-    this.dragItem = item
-    const items = this.getItems()
-    this.dragIndex = items.indexOf(item)
-    this.currentIndex = this.dragIndex
-    this.targetSortable = null
-    this.targetIndex = -1
-
-    this.snapshotItems()
-
-    item.classList.add(this.options.dragClass)
-    if (this.options.dragZIndex) item.style.zIndex = this.options.dragZIndex
-    item.style.position = 'relative'
-
-    // Cache every group member's container rect once per drag, and start
-    // listening for scroll/resize to keep it fresh. Skips non-grouped
-    // sortables — they never call findTargetContainer.
-    if (this.options.group) {
-      for (const member of getGroupMembers(this.options.group)) {
-        member._refreshRect()
-        _groupRectRefreshers.add(member._refreshRect)
-      }
-      _addGroupScrollListener()
-    }
-
-    // ARIA
-    if (this.options.aria) {
-      setDraggingAttrs(item, true)
-      const label = item.textContent?.trim() || `Item ${this.dragIndex + 1}`
-      announce(getMessages().pickedUp(label, this.dragIndex + 1, items.length))
-    }
-  }
-
-  private handleDragMove(item: HTMLElement, e: DragEvent) {
-    if (!this.dragItem) return
-
-    // Compute the current drag center from the snapshot + pointer delta.
-    // Sortable's internal Draggable has no bounds, grid, or modifiers, so
-    // transform delta === pointer delta — we don't need a live measurement.
-    // Saves a forced-layout getBoundingClientRect per drag frame (cross-
-    // container drags call findTargetContainer/setTargetSortable every
-    // frame, and both need cx/cy).
-    let cx: number, cy: number
-    const origState = this.itemStates[this.dragIndex]
-    if (origState) {
-      cx = origState.rect.left + origState.rect.width / 2 + e.totalX
-      cy = origState.rect.top + origState.rect.height / 2 + e.totalY
-    } else {
-      // No snapshot — fall back to a live measurement. Should only happen if
-      // the caller skipped snapshotItems (e.g., manual reorder before drag).
-      const r = this.getRect(item)
-      cx = r.left + r.width / 2
-      cy = r.top + r.height / 2
-    }
-
-    // Check cross-container targets
-    if (this.options.group) {
-      const target = this.findTargetContainer(cx, cy)
-
-      if (target && target !== this) {
-        // Hovering over a sibling container
-        this.setTargetSortable(target, cx, cy)
-        // Still update within-container displacement
-        this.updateWithinIndex(item, e)
-        return
-      } else if (this.targetSortable) {
-        // Left the sibling — remove placeholder
-        this.clearTargetSortable()
-      }
-    }
-
-    // Normal within-container sorting
-    this.updateWithinIndex(item, e)
-  }
-
-  private updateWithinIndex(item: HTMLElement, e: DragEvent) {
-    const isVertical = this.options.axis === 'y'
-
-    // Compute center from original rect + delta (works in jsdom)
-    const origState = this.itemStates[this.dragIndex]
-    if (!origState) return
-    const dragDelta = isVertical ? e.totalY : e.totalX
-    const dragCenter = isVertical
-      ? origState.rect.top + origState.rect.height / 2 + dragDelta
-      : origState.rect.left + origState.rect.width / 2 + dragDelta
-
-    let newIndex = 0
-    for (let i = 0; i < this.itemStates.length; i++) {
-      if (i === this.dragIndex) continue
-      const state = this.itemStates[i]
-      const mid = isVertical ? state.rect.top + state.rect.height / 2 : state.rect.left + state.rect.width / 2
-      if (dragCenter > mid) {
-        newIndex++
-      }
-    }
-
-    newIndex = Math.max(0, Math.min(newIndex, this.itemStates.length - 1))
-
-    if (newIndex !== this.currentIndex) {
-      this.currentIndex = newIndex
-      this.animateItems(item)
-      const items = this.getItems()
-      this.options.onSort({
-        item,
-        oldIndex: this.dragIndex,
-        newIndex,
-        items,
-        oldId: this.idOf(items[this.dragIndex]),
-        newId: this.idOf(items[newIndex]),
-        order: this.orderOf(items),
-      })
-
-      // ARIA announcement
-      if (this.options.aria) {
-        announce(getMessages().movedTo(newIndex + 1, this.itemStates.length))
-      }
-    }
-  }
-
-  private findTargetContainer(cx: number, cy: number): Sortable | null {
-    // Use the cached rect populated at drag start. _refreshRect keeps it in
-    // sync with scroll/resize via the shared group listener. Each member
-    // resolves its own rect (may have its own rectChecker).
-    for (const member of getGroupMembers(this.options.group)) {
-      if (member === this) continue
-      const rect = member._containerRect ?? member.getRect(member.container)
-      if (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) {
-        return member
-      }
-    }
-    return null
-  }
-
-  private setTargetSortable(target: Sortable, cx: number, cy: number) {
-    const changed = this.targetSortable !== target
-    this.targetSortable = target
-
-    // Add hover class to target container
-    if (changed) {
-      // Remove from old target
-      for (const member of getGroupMembers(this.options.group)) {
-        if (member !== this) member.container.classList.remove(this.options.hoverClass)
-      }
-      target.container.classList.add(this.options.hoverClass)
-    }
-
-    // Compute insertion index in target
-    const isVertical = this.options.axis === 'y'
-    const targetItems = target.getItems()
-    let insertIndex = targetItems.length
-
-    for (let i = 0; i < targetItems.length; i++) {
-      // Use the target's rectChecker so cross-group drops respect the
-      // target's geometry world, which may differ from ours.
-      const rect = target.getRect(targetItems[i])
-      const mid = isVertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2
-      const center = isVertical ? cy : cx
-      if (center < mid) {
-        insertIndex = i
-        break
-      }
-    }
-
-    if (insertIndex !== this.targetIndex || changed) {
-      this.targetIndex = insertIndex
-      this.updatePlaceholder(target, insertIndex)
-    }
-  }
-
-  private clearTargetSortable() {
-    if (this.targetSortable) {
-      this.targetSortable.container.classList.remove(this.options.hoverClass)
-    }
-    this.targetSortable = null
-    this.targetIndex = -1
-    this.removePlaceholder()
-  }
-
-  private updatePlaceholder(target: Sortable, index: number) {
-    this.removePlaceholder()
-
-    if (!this.dragItem) return
-
-    // Create a placeholder showing where the item will land
-    const ph = document.createElement('div')
-    ph.className = 'sortable-placeholder'
-    const dragRect = this.getRect(this.dragItem)
-    ph.style.height = `${dragRect.height}px`
-    ph.style.width = `${dragRect.width}px`
-    ph.style.border = '2px dashed currentColor'
-    ph.style.borderRadius = '6px'
-    ph.style.opacity = '0.3'
-    ph.style.transition = 'all 150ms ease'
-    ph.style.boxSizing = 'border-box'
-
-    const targetItems = target.getItems()
-    if (index >= targetItems.length) {
-      target.container.appendChild(ph)
-    } else {
-      targetItems[index].before(ph)
-    }
-
-    this.placeholder = ph
-  }
-
-  private removePlaceholder() {
-    if (this.placeholder) {
-      this.placeholder.remove()
-      this.placeholder = null
-    }
-  }
-
-  private handleDragEnd(item: HTMLElement, _e: DragEvent) {
-    if (!this.dragItem) return
-
-    const oldIndex = this.dragIndex
-    const isCrossContainer = this.targetSortable !== null
-
-    // Tear down the container rect cache set up in handleDragStart.
-    if (this.options.group) {
-      for (const member of getGroupMembers(this.options.group)) {
-        _groupRectRefreshers.delete(member._refreshRect)
-        member._containerRect = null
-      }
-      _removeGroupScrollListener()
-    }
-
-    item.classList.remove(this.options.dragClass)
-    item.style.zIndex = ''
-
-    // ARIA
-    if (this.options.aria) {
-      setDraggingAttrs(item, false)
-    }
-
-    if (isCrossContainer && this.targetSortable) {
-      // Cross-container drop
-      const target = this.targetSortable
-      const insertIndex = this.targetIndex
-
-      this.removePlaceholder()
-      target.container.classList.remove(this.options.hoverClass)
-
-      // Reset transform and move to target container
-      item.style.transform = ''
-      item.style.transition = ''
-
-      const targetItems = target.getItems()
-      if (insertIndex >= targetItems.length) {
-        target.container.appendChild(item)
-      } else {
-        targetItems[insertIndex].before(item)
-      }
-
-      const targetItems2 = target.getItems()
-      const newIndex = targetItems2.indexOf(item)
-
-      // Cross-container events: one transfer event on each side, plus a
-      // sortend on the target. itemId is always from the source since target
-      // may not have an `id` option configured (and the source likely does
-      // if anyone cares about the id).
-      const itemId = this.idOf(item) ?? target.idOf(item)
-      const transfer = { item, from: this, to: target, oldIndex, newIndex, itemId }
-      this.options.onRemove(transfer)
-      target.options.onAdd(transfer)
-      target.options.onSortEnd({
-        item,
-        oldIndex: -1,
-        newIndex,
-        items: targetItems2,
-        oldId: undefined,
-        newId: target.idOf(item),
-        order: target.orderOf(targetItems2),
-      })
-    } else {
-      // Within-container reorder
-      const newIndex = this.currentIndex
-
-      if (oldIndex !== newIndex) {
-        const items = this.getItems()
-        this.reorderDOM(items, oldIndex, newIndex)
-      }
-
-      const finalItems = this.getItems()
-      this.options.onSortEnd({
-        item,
-        oldIndex,
-        newIndex,
-        items: finalItems,
-        oldId: this.idOf(item),
-        newId: this.idOf(finalItems[newIndex]),
-        order: this.orderOf(finalItems),
-      })
-    }
-
-    // Reset all transforms in this container
-    for (const el of this.getItems()) {
-      el.style.transform = ''
-      el.style.transition = ''
-    }
-
-    // ARIA: announce final position and update all item attrs
-    if (this.options.aria) {
-      const label = item.textContent?.trim() || 'Item'
-      const finalItems = this.getItems()
-      const finalIndex = finalItems.indexOf(item)
-      announce(getMessages().dropped(label, finalIndex + 1, finalItems.length))
-      for (let i = 0; i < finalItems.length; i++) {
-        setSortableItemAttrs(finalItems[i], i, finalItems.length)
-      }
-    }
-
-    // Capture the target *before* clearing state, so post-drop refresh can see it.
-    const landedTarget = this.targetSortable
-
-    // Clean up state
-    this.dragItem = null
-    this.dragIndex = -1
-    this.currentIndex = -1
-    this.targetSortable = null
-    this.targetIndex = -1
-
-    // Surgical post-drop refresh:
-    //  - Same-container reorder: just invalidate cache + refresh ARIA.
-    //    DOM order changed, but Draggable bindings are still bound to the
-    //    correct elements (the handlers close over `item`).
-    //  - Cross-container: the item moved between containers. Diff-based
-    //    setup() cleans up the from-side and binds the to-side.
-    if (isCrossContainer && landedTarget) {
-      this.setup()
-      landedTarget.setup()
-      // Refresh any other group members lightly (rare edge).
-      if (this.options.group) {
-        for (const member of getGroupMembers(this.options.group)) {
-          if (member !== this && member !== landedTarget) member.refreshAfterReorder()
-        }
-      }
-    } else {
-      this.refreshAfterReorder()
-    }
-  }
-
-  snapshotItems() {
-    const items = this.getItems()
-    const checker = this.options.rectChecker
-    this.itemStates = items.map((el, i) => ({
-      el,
-      rect: checker ? checker(el) : el.getBoundingClientRect(),
-      originalIndex: i,
-    }))
-  }
-
-  private animateItems(dragEl: HTMLElement) {
-    const isVertical = this.options.axis === 'y'
-    // Skip the transition for users who requested reduced motion. The final
-    // position still updates — just no animated slide.
-    const duration = prefersReducedMotion() ? 0 : this.options.animationDuration
-    const from = this.dragIndex
-    const to = this.currentIndex
-
-    for (let i = 0; i < this.itemStates.length; i++) {
-      if (this.itemStates[i].el === dragEl) continue
-
-      const el = this.itemStates[i].el
-      let offset = 0
-
-      if (from < to && i > from && i <= to) {
-        const target = this.itemStates[i - 1].rect
-        const current = this.itemStates[i].rect
-        offset = isVertical ? target.top - current.top : target.left - current.left
-      } else if (from > to && i >= to && i < from) {
-        const target = this.itemStates[i + 1].rect
-        const current = this.itemStates[i].rect
-        offset = isVertical ? target.top - current.top : target.left - current.left
-      }
-
-      el.style.transition = duration > 0 ? `transform ${duration}ms ease` : ''
-      el.style.transform = isVertical ? `translateY(${offset}px)` : `translateX(${offset}px)`
-    }
-  }
-
-  private reorderDOM(items: HTMLElement[], fromIndex: number, toIndex: number) {
-    const item = items[fromIndex]
-    if (fromIndex < toIndex) {
-      items[toIndex].after(item)
-    } else {
-      items[toIndex].before(item)
-    }
-  }
-
-  /** Refresh the sortable (e.g., after dynamically adding/removing items) */
-  refresh() {
-    this.setup()
-  }
-
-  /**
-   * Update sortable options in place. Options that only affect handlers
-   * (onSort, onSortEnd, etc.), classes, or animation duration are cheap.
-   * Options that affect how Draggables are constructed (handle, axis when
-   * not in group mode, items selector) trigger a full re-setup.
-   */
-  updateOptions(partial: Partial<SortableOptions>): void {
-    // Detect if the new options require tearing down and rebuilding the
-    // per-item Draggables (because the Draggable constructor options changed).
-    const needsRebind =
-      ('handle' in partial && partial.handle !== this.options.handle) ||
-      ('axis' in partial && partial.axis !== this.options.axis && !this.options.group) ||
-      ('items' in partial && partial.items !== this.options.items) ||
-      ('rectChecker' in partial && partial.rectChecker !== (this.options.rectChecker ?? undefined))
-
-    Object.assign(this.options, partial)
-    // Allow explicit clearing.
-    if ('rectChecker' in partial && partial.rectChecker === undefined) {
-      this.options.rectChecker = null
-    }
-
-    if (needsRebind) this.setup()
-  }
-
-  /** Get the current order of items */
+  /** Current item elements, in order. */
   getOrder(): HTMLElement[] {
     return this.getItems().slice()
   }
 
-  /** Programmatically move an item */
-  move(fromIndex: number, toIndex: number) {
+  /** Re-scan the items. Changes to the container's children are picked up without it. */
+  refresh(): void {
+    this.itemsCache = null
     const items = this.getItems()
-    if (fromIndex < 0 || fromIndex >= items.length) return
-    if (toIndex < 0 || toIndex >= items.length) return
-    if (fromIndex === toIndex) return
+    const current = new Set(items)
+    for (const el of this.known) {
+      if (current.has(el)) continue
+      this.known.delete(el)
+      this.releaseItem(el)
+    }
+    const { aria, touchAction = 'none' } = this.options
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i]
+      if (!this.known.has(el)) {
+        this.known.add(el)
+        el.style.touchAction = touchAction
+        el.style.userSelect = 'none'
+        el.style.webkitUserSelect = 'none'
+        if (!this.options.handle) el.style.cursor = 'grab'
+      }
+      if (aria) setSortableItemAttrs(el, i, items.length)
+    }
+  }
 
-    const movedItem = items[fromIndex]
-    this.reorderDOM(items, fromIndex, toIndex)
-    this.refreshAfterReorder()
+  private releaseItem(el: HTMLElement): void {
+    this.draggables.get(el)?.destroy()
+    this.draggables.delete(el)
+    el.style.touchAction = ''
+    el.style.userSelect = ''
+    el.style.webkitUserSelect = ''
+    el.style.cursor = ''
+    if (this.options.aria) clearSortableItemAttrs(el)
+  }
 
-    const afterItems = this.getItems()
-    this.options.onSortEnd({
-      item: movedItem,
-      oldIndex: fromIndex,
-      newIndex: toIndex,
-      items: afterItems,
-      oldId: this.idOf(movedItem),
-      newId: this.idOf(afterItems[toIndex]),
-      order: this.orderOf(afterItems),
+  /** The item an event happened in. Items can be nested deeper than the container's children. */
+  private itemOf(target: EventTarget | null): HTMLElement | null {
+    let el = target as HTMLElement | null
+    while (el && el !== this.container) {
+      if (this.known.has(el)) return el
+      el = el.parentElement
+    }
+    return null
+  }
+
+  private prepare = (e: PointerEvent): void => {
+    const item = this.itemOf(e.target)
+    if (!item) return
+    this.settling?.()
+    if (this.draggables.has(item)) return
+    const { axis, group, handle, rectChecker, holdDelay, touchAction } = this.options
+    const scroll = this.options.autoScroll ?? true
+    this.scroller ??= scroll ? autoScroll(scroll === true ? undefined : scroll) : null
+    const draggable = new Draggable(item, {
+      aria: false,
+      keyboard: false,
+      axis: group || axis === 'xy' ? undefined : axis,
+      handle,
+      rectChecker,
+      holdDelay,
+      touchAction,
+      styleCursor: !handle,
+      modifiers: this.scroller ? [this.scroller] : undefined,
+      onDragStart: () => this.begin(item, false),
+      onDragMove: (event) => this.follow(event),
+      onDragEnd: (event) => this.finish(event.cancelled),
+    })
+    draggable.enabled = this._enabled
+    this.draggables.set(item, draggable)
+  }
+
+  private begin(item: HTMLElement, keyboard: boolean): void {
+    const items = this.getItems().slice()
+    const from = items.indexOf(item)
+    const rects = items.map((el) => this.getRect(el))
+    const first = rects[0]
+    const last = rects[rects.length - 1]
+    const { axis, group, aria, dragClass, dragZIndex } = this.options
+    const listeners = new AbortController()
+    this.sort = {
+      item,
+      from,
+      to: from,
+      items,
+      rects,
+      shifts: items.map(() => ''),
+      reversed: axis === 'x' ? last.left < first.left : axis === 'y' && last.top < first.top,
+      keyboard,
+      position: item.style.position,
+      target: null,
+      targetIndex: -1,
+      containers: new Map(),
+      listeners,
+    }
+
+    if (dragClass) item.classList.add(dragClass)
+    if (dragZIndex) {
+      item.style.zIndex = dragZIndex
+      if (getComputedStyle(item).position === 'static') item.style.position = 'relative'
+    }
+
+    if (group) {
+      const measure = () => {
+        for (const member of siblings(this, group)) {
+          this.sort?.containers.set(member, member.getRect(member.container))
+        }
+      }
+      measure()
+      const { signal } = listeners
+      window.addEventListener('scroll', measure, { passive: true, capture: true, signal })
+      window.addEventListener('resize', measure, { passive: true, signal })
+    }
+
+    if (aria) {
+      setDraggingAttrs(item, true)
+      announce(getMessages().pickedUp(this.labelOf(item, from), from + 1, items.length))
+    }
+  }
+
+  private labelOf(item: HTMLElement, index: number): string {
+    return item.getAttribute('aria-label') || item.textContent?.trim() || `Item ${index + 1}`
+  }
+
+  private follow(e: DragEvent): void {
+    const s = this.sort
+    if (!s) return
+    const rect = s.rects[s.from]
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+
+    if (this.options.group) {
+      const target = this.containerAt(cx + e.totalX, cy + e.totalY)
+      if (target) {
+        this.setTarget(target, this.slotIn(target, cx + e.totalX, cy + e.totalY))
+        this.setIndex(s.from)
+        return
+      }
+      this.clearTarget()
+    }
+
+    // Item rects were read at the start, so compare in content space, where scrolling is no movement.
+    const moved = this.draggables.get(s.item)!.getDisplacement()
+    this.setIndex(this.indexAt(cx + moved.x, cy + moved.y))
+  }
+
+  private indexAt(cx: number, cy: number): number {
+    const { rects, from, reversed } = this.sort!
+    const { axis } = this.options
+    if (axis === 'xy') {
+      let best = from
+      let nearest = Infinity
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i]
+        const distance = (cx - r.left - r.width / 2) ** 2 + (cy - r.top - r.height / 2) ** 2
+        if (distance < nearest) {
+          nearest = distance
+          best = i
+        }
+      }
+      return best
+    }
+    let index = 0
+    for (let i = 0; i < rects.length; i++) {
+      if (i === from) continue
+      const r = rects[i]
+      const past = axis === 'y' ? cy - r.top - r.height / 2 : cx - r.left - r.width / 2
+      if (reversed ? past < 0 : past > 0) index++
+    }
+    return index
+  }
+
+  private setIndex(index: number): void {
+    const s = this.sort!
+    const to = Math.max(0, Math.min(index, s.items.length - 1))
+    if (to === s.to) return
+    s.to = to
+    this.shiftItems()
+    const { onSort, id, aria } = this.options
+    if (onSort) {
+      onSort({
+        item: s.item,
+        oldIndex: s.from,
+        newIndex: to,
+        items: s.items,
+        oldId: id?.(s.item),
+        newId: id?.(s.items[to]),
+        order: id && s.items.map(id),
+      })
+    }
+    if (aria) announce(getMessages().movedTo(to + 1, s.items.length))
+  }
+
+  /** Where item `i` has to move to make room, as an offset from its own place. */
+  private offsetOf(i: number): { x: number; y: number } {
+    const { from, to, rects, reversed } = this.sort!
+    const step = i > from && i <= to ? 1 : i < from && i >= to ? -1 : 0
+    if (step === 0) return { x: 0, y: 0 }
+    const r = rects
+    if (this.options.axis === 'xy') {
+      const slot = r[i - step]
+      return {
+        x: slot.left + slot.width / 2 - r[i].left - r[i].width / 2,
+        y: slot.top + slot.height / 2 - r[i].top - r[i].height / 2,
+      }
+    }
+    // Close the gap the dragged item left. Its size decides, not the neighbour's,
+    // which is what keeps lists with items of different sizes steady.
+    const next = r[from + step]
+    const near = step > 0 !== reversed
+    if (this.options.axis === 'y') {
+      return { x: 0, y: near ? r[from].top - next.top : r[from].bottom - next.bottom }
+    }
+    return { x: near ? r[from].left - next.left : r[from].right - next.right, y: 0 }
+  }
+
+  /** Where the dragged item itself will land, as an offset from where it started. */
+  private landing(): { x: number; y: number } {
+    const { from, to, rects, reversed } = this.sort!
+    if (from === to) return { x: 0, y: 0 }
+    const a = rects[from]
+    const b = rects[to]
+    if (this.options.axis === 'xy') {
+      return { x: b.left + (b.width - a.width) / 2 - a.left, y: b.top + (b.height - a.height) / 2 - a.top }
+    }
+    const far = to > from !== reversed
+    return this.options.axis === 'y'
+      ? { x: 0, y: far ? b.bottom - a.bottom : b.top - a.top }
+      : { x: far ? b.right - a.right : b.left - a.left, y: 0 }
+  }
+
+  private shiftItems(): void {
+    const s = this.sort!
+    const { axis } = this.options
+    const duration = prefersReducedMotion() ? 0 : this.options.animationDuration
+    const transition = duration > 0 ? `transform ${duration}ms ${EASE}` : ''
+    for (let i = 0; i < s.items.length; i++) {
+      if (i === s.from) continue
+      const { x, y } = this.offsetOf(i)
+      const shift =
+        axis === 'y' ? `translateY(${y}px)` : axis === 'x' ? `translateX(${x}px)` : `translate(${x}px, ${y}px)`
+      if (s.shifts[i] === shift || (s.shifts[i] === '' && x === 0 && y === 0)) continue
+      s.shifts[i] = shift
+      s.items[i].style.transition = transition
+      s.items[i].style.transform = shift
+    }
+    if (s.keyboard) {
+      const { x, y } = this.landing()
+      s.item.style.transition = transition
+      s.item.style.transform = `translate(${x}px, ${y}px)`
+      s.item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+
+  private containerAt(cx: number, cy: number): Sortable | null {
+    for (const [member, r] of this.sort!.containers) {
+      if (member._enabled && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return member
+    }
+    return null
+  }
+
+  private slotIn(target: Sortable, cx: number, cy: number): number {
+    const items = target.getItems()
+    const { axis } = target.options
+    if (items.length === 0) return 0
+    if (axis !== 'xy') {
+      const rtl = axis === 'x' && getComputedStyle(target.container).direction === 'rtl'
+      const index = items.findIndex((el) => {
+        const r = target.getRect(el)
+        if (axis === 'y') return cy < r.top + r.height / 2
+        const mid = r.left + r.width / 2
+        return rtl ? cx > mid : cx < mid
+      })
+      return index < 0 ? items.length : index
+    }
+    let best = items.length
+    let nearest = Infinity
+    items.forEach((el, i) => {
+      const r = target.getRect(el)
+      const dx = cx - r.left - r.width / 2
+      const distance = dx ** 2 + (cy - r.top - r.height / 2) ** 2
+      if (distance < nearest) {
+        nearest = distance
+        best = dx > 0 ? i + 1 : i
+      }
+    })
+    return best
+  }
+
+  private setTarget(target: Sortable, index: number): void {
+    const s = this.sort!
+    if (s.target === target && s.targetIndex === index) return
+    if (s.target !== target) {
+      s.target?.container.classList.remove(this.options.hoverClass)
+      if (this.options.hoverClass) target.container.classList.add(this.options.hoverClass)
+    }
+    s.target = target
+    s.targetIndex = index
+    this.showPlaceholder(target, index)
+    if (this.options.aria) announce(getMessages().movedTo(index + 1, target.getItems().length + 1))
+  }
+
+  private clearTarget(): void {
+    const s = this.sort
+    if (!s?.target) return
+    if (this.options.hoverClass) s.target.container.classList.remove(this.options.hoverClass)
+    s.target = null
+    s.targetIndex = -1
+    this.placeholder?.remove()
+  }
+
+  private showPlaceholder(target: Sortable, index: number): void {
+    if (!this.placeholder) {
+      const { width, height } = this.sort!.rects[this.sort!.from]
+      const el = document.createElement('div')
+      el.className = PLACEHOLDER
+      el.setAttribute('aria-hidden', 'true')
+      el.style.cssText = `width:${width}px;height:${height}px;max-width:100%;box-sizing:border-box;border:2px dashed currentColor;border-radius:6px;opacity:0.3`
+      this.placeholder = el
+    }
+    const items = target.getItems()
+    if (index < items.length) items[index].before(this.placeholder)
+    else target.container.append(this.placeholder)
+  }
+
+  private finish(cancelled: boolean): void {
+    const s = this.sort
+    if (!s) return
+    this.sort = null
+    s.listeners.abort()
+    const { item, from, to, target } = s
+    const { aria, dragClass, hoverClass, updateDOM = true, id } = this.options
+    const crossing = !cancelled && target !== null
+    const before = this.options.rectChecker ? null : item.getBoundingClientRect()
+    const hadFocus = item.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null
+
+    this.placeholder?.remove()
+    this.placeholder = null
+    if (target && hoverClass) target.container.classList.remove(hoverClass)
+    if (dragClass) item.classList.remove(dragClass)
+    if (aria) setDraggingAttrs(item, false)
+    for (const el of s.items) {
+      el.style.transition = ''
+      el.style.transform = ''
+    }
+
+    const order = s.items.slice()
+    order.splice(from, 1)
+    let landed = from
+    let announced = order.length + 1
+    if (crossing) {
+      const items = target.getItems().slice()
+      landed = Math.min(s.targetIndex, items.length)
+      if (updateDOM) place(item, items[landed] ?? null, target.container)
+      items.splice(landed, 0, item)
+      announced = items.length
+      this.itemsCache = target.itemsCache = null
+      if (updateDOM) {
+        this.refresh()
+        target.refresh()
+      }
+      const itemId = id?.(item) ?? target.options.id?.(item)
+      const transfer = { item, from: this, to: target, oldIndex: from, newIndex: landed, itemId }
+      this.options.onRemove?.(transfer)
+      target.options.onAdd?.(transfer)
+      const targetId = target.options.id
+      target.options.onSortEnd?.({
+        item,
+        oldIndex: -1,
+        newIndex: landed,
+        items,
+        oldId: undefined,
+        newId: targetId?.(item),
+        order: targetId && items.map(targetId),
+      })
+    } else {
+      if (!cancelled) landed = to
+      if (landed !== from && updateDOM) this.reorder(s.items, from, landed)
+      order.splice(landed, 0, item)
+      if (cancelled) this.options.onSortCancel?.(item)
+      else this.emitEnd(item, from, landed, order)
+    }
+
+    if (aria) {
+      const messages = getMessages()
+      const label = this.labelOf(item, from)
+      announce(cancelled ? messages.dragCancelled : messages.dropped(label, landed + 1, announced))
+    }
+    if (hadFocus?.isConnected && document.activeElement !== hadFocus) hadFocus.focus({ preventScroll: true })
+    this.settle(item, before, s.position, updateDOM || cancelled)
+  }
+
+  private emitEnd(item: HTMLElement, oldIndex: number, newIndex: number, items: HTMLElement[]): void {
+    const { id, onSortEnd } = this.options
+    onSortEnd?.({
+      item,
+      oldIndex,
+      newIndex,
+      items,
+      oldId: id?.(item),
+      newId: id?.(items[newIndex]),
+      order: id && items.map(id),
     })
   }
 
-  private teardown() {
-    for (const d of this.draggableMap.values()) d.destroy()
-    this.draggableMap.clear()
-    this.invalidateItemsCache()
+  /** Glide the item from where it was let go into its new place. */
+  private settle(item: HTMLElement, before: DOMRect | null, position: string, placed: boolean): void {
+    const reset = () => {
+      item.style.zIndex = ''
+      item.style.position = position
+    }
+    const duration = prefersReducedMotion() ? 0 : this.options.animationDuration
+    if (!before || !item.animate || duration === 0) {
+      reset()
+      return
+    }
+    let animation: Animation | null = null
+    let done = false
+    const end = () => {
+      if (done) return
+      done = true
+      this.settling = null
+      animation?.cancel()
+      reset()
+    }
+    const play = () => {
+      if (done) return
+      const after = item.getBoundingClientRect()
+      const x = before.left - after.left
+      const y = before.top - after.top
+      if (!item.isConnected || (Math.abs(x) < 1 && Math.abs(y) < 1)) {
+        end()
+        return
+      }
+      animation = item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
+        duration,
+        easing: EASE,
+      })
+      animation.onfinish = end
+    }
+    this.settling = end
+    if (placed) play()
+    // The framework renders the new order in a microtask, before the next frame.
+    else requestAnimationFrame(play)
   }
 
-  destroy() {
-    this.teardown()
-    this.removePlaceholder()
-    const items = this.getItems()
-    for (const el of items) {
-      el.style.transform = ''
-      el.style.transition = ''
-      if (this.options.aria) {
-        clearSortableItemAttrs(el)
-      }
+  private reorder(items: HTMLElement[], from: number, to: number): void {
+    const next = from < to ? items[to].nextSibling : items[to]
+    place(items[from], next, items[to].parentElement ?? this.container)
+    this.refresh()
+  }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const { keyboard = this.options.aria, handle, axis } = this.options
+    if (!keyboard || !this._enabled || e.altKey || e.ctrlKey || e.metaKey) return
+    const s = this.sort
+    const target = e.target as HTMLElement
+    const toggles = e.key === ' ' || e.key === 'Enter'
+
+    if (!s) {
+      const item = this.itemOf(target)
+      if (!toggles || !item) return
+      const grip = handle ? target === item || target.matches(handle) : target === item
+      if (!grip || (!handle && target.matches(NATIVE_CONTROLS))) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.settling?.()
+      this.begin(item, true)
+      return
     }
-    if (this.options.aria) {
-      clearSortableContainerAttrs(this.container)
+    if (!s.keyboard) return
+
+    if (toggles || e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      this.finish(!toggles)
+      return
     }
-    if (this.options.group) {
-      unregisterGroup(this.options.group, this)
+    const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    const dy = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!dx && !dy) return
+    e.preventDefault()
+    e.stopPropagation()
+
+    const along = axis === 'y' ? dy : axis === 'x' ? dx : dx || dy
+    const across = axis === 'y' ? dx : axis === 'x' ? dy : 0
+    if (across && this.options.group) {
+      this.hop(across)
+    } else if (s.target) {
+      const size = s.target.getItems().length
+      this.setTarget(s.target, Math.max(0, Math.min(s.targetIndex + along, size)))
+    } else if (axis === 'xy' && dy) {
+      this.setIndex(this.rowNeighbour(dy))
+    } else {
+      this.setIndex(s.to + (s.reversed ? -along : along))
     }
   }
+
+  /** The item above or below the current slot in a grid. */
+  private rowNeighbour(dy: number): number {
+    const { rects, to } = this.sort!
+    const here = rects[to]
+    const x = here.left + here.width / 2
+    let best = to
+    let nearest = Infinity
+    rects.forEach((r, i) => {
+      const down = (r.top - here.top) * dy
+      if (down < here.height / 2) return
+      const distance = down * 1000 + Math.abs(r.left + r.width / 2 - x)
+      if (distance < nearest) {
+        nearest = distance
+        best = i
+      }
+    })
+    return best
+  }
+
+  /** Take the item to the next container in a direction, for keyboard users. */
+  private hop(direction: number): void {
+    const s = this.sort!
+    const side = this.options.axis === 'x' ? 'top' : 'left'
+    const all: Array<[Sortable, DOMRect]> = [[this, this.getRect(this.container)], ...s.containers]
+    const row = all.filter(([m]) => m === this || m._enabled).sort((a, b) => a[1][side] - b[1][side])
+    const at = row.findIndex(([m]) => m === (s.target ?? this))
+    const next = row[at + direction]?.[0]
+    if (!next) return
+    if (next === this) {
+      this.clearTarget()
+      if (this.options.aria) announce(getMessages().movedTo(s.to + 1, s.items.length))
+    } else {
+      this.setTarget(next, Math.min(s.target ? s.targetIndex : s.to, next.getItems().length))
+      next.container.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+
+  /** Stop the current drag and leave the order as it was. */
+  cancel(): void {
+    const s = this.sort
+    if (!s) return
+    if (s.keyboard) this.finish(true)
+    else this.draggables.get(s.item)?.cancel(true)
+  }
+
+  /** Move an item from code. */
+  move(fromIndex: number, toIndex: number): void {
+    const items = this.getItems().slice()
+    if (fromIndex === toIndex || !items[fromIndex] || !items[toIndex]) return
+    if (this.options.updateDOM !== false) this.reorder(items, fromIndex, toIndex)
+    const [item] = items.splice(fromIndex, 1)
+    items.splice(toIndex, 0, item)
+    this.emitEnd(item, fromIndex, toIndex, items)
+  }
+
+  /** Update options in place. Changes that affect how items are dragged apply from the next drag. */
+  updateOptions(partial: Partial<SortableOptions>): void {
+    const old = { ...this.options }
+    for (const key in partial) {
+      const value = partial[key as keyof SortableOptions]
+      // Undefined means "not set" for options that have a default.
+      if (value !== undefined || !(key in DEFAULTED)) Object.assign(this.options, { [key]: value })
+    }
+    const changed = (key: keyof SortableOptions) => old[key] !== this.options[key]
+    if (changed('group')) {
+      this.leaveGroup(old.group)
+      this.joinGroup(this.options.group)
+    }
+    if (changed('items')) {
+      this.observer?.disconnect()
+      this.observe()
+    }
+    if (changed('autoScroll')) this.scroller = null
+    if (REBIND.some(changed) && !this.sort) {
+      for (const el of this.known) this.releaseItem(el)
+      this.known.clear()
+      this.refresh()
+    }
+  }
+
+  destroy(): void {
+    this.cancel()
+    this.settling?.()
+    this.bound.abort()
+    this.observer?.disconnect()
+    for (const el of this.known) this.releaseItem(el)
+    this.known.clear()
+    this.itemsCache = null
+    if (this.options.aria) clearSortableContainerAttrs(this.container)
+    this.leaveGroup(this.options.group)
+  }
+}
+
+const DEFAULTED = { axis: 1, animationDuration: 1, dragClass: 1, hoverClass: 1, dragZIndex: 1, aria: 1 }
+
+/** Options the items' Draggables or styles are built from. */
+const REBIND = [
+  'handle',
+  'axis',
+  'items',
+  'group',
+  'rectChecker',
+  'holdDelay',
+  'touchAction',
+  'autoScroll',
+  'aria',
+] as const satisfies ReadonlyArray<keyof SortableOptions>
+
+/** Insert without resetting iframes, videos and animations, where the browser can. */
+function place(item: HTMLElement, next: Node | null, parent: HTMLElement): void {
+  const p = parent as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void }
+  if (p.moveBefore && item.isConnected && p.isConnected) p.moveBefore(item, next)
+  else p.insertBefore(item, next)
 }
 
 export function sortable(container: HTMLElement | string, options?: SortableOptions): Sortable {

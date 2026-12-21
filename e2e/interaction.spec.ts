@@ -30,6 +30,7 @@ test.describe('Combined interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#both-element')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -43,8 +44,10 @@ test.describe('Combined interactions', () => {
     expect(afterDrag!.y).toBeGreaterThan(before!.y + 20)
 
     // Second: resize from right edge
-    const rightEdgeX = afterDrag!.x + afterDrag!.width - 3
-    const midY = afterDrag!.y + afterDrag!.height / 2
+    await el.scrollIntoViewIfNeeded()
+    const visible = await el.boundingBox()
+    const rightEdgeX = visible!.x + visible!.width - 3
+    const midY = visible!.y + visible!.height / 2
     await drag(page, rightEdgeX, midY, 50, 0)
 
     const afterResize = await el.boundingBox()

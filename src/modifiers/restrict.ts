@@ -1,4 +1,6 @@
-import type { Modifier, ModifierContext, Point } from '../types'
+import type { Modifier, ModifierContext } from '../types'
+import { toPositionBounds } from './bounds'
+import type { PartialBounds } from './bounds'
 
 export interface RestrictOptions {
   bounds?: 'parent' | HTMLElement | { left?: number; top?: number; right?: number; bottom?: number }
@@ -9,20 +11,20 @@ export interface RestrictOptions {
 export class RestrictModifier implements Modifier {
   public name = 'restrict'
   private options: RestrictOptions
-  private transformBounds: { left?: number; top?: number; right?: number; bottom?: number } | null = null
+  private transformBounds: PartialBounds | null = null
 
   constructor(options: RestrictOptions) {
     this.options = options
   }
 
   onStart(context: ModifierContext): void {
-    this.transformBounds = this.resolveTransformBounds(context.element, context.startPosition, context.size)
+    this.transformBounds = this.resolve(context)
   }
 
   modify(context: ModifierContext): void {
     // Lazy init: if onStart wasn't called (standalone use), resolve now.
     if (!this.transformBounds) {
-      this.resolveAndCache(context)
+      this.transformBounds = this.resolve(context)
     }
     if (this.options.endOnly) return
     this.applyRestriction(context)
@@ -30,13 +32,9 @@ export class RestrictModifier implements Modifier {
 
   onEnd(context: ModifierContext): void {
     if (!this.transformBounds) {
-      this.resolveAndCache(context)
+      this.transformBounds = this.resolve(context)
     }
     this.applyRestriction(context)
-  }
-
-  private resolveAndCache(context: ModifierContext) {
-    this.transformBounds = this.resolveTransformBounds(context.element, context.startPosition, context.size)
   }
 
   private applyRestriction(context: ModifierContext): void {
@@ -55,64 +53,14 @@ export class RestrictModifier implements Modifier {
     context.position.y = y
   }
 
-  private resolveTransformBounds(
-    element: HTMLElement,
-    startTransform: Point,
-    size?: { width: number; height: number },
-  ): { left?: number; top?: number; right?: number; bottom?: number } | null {
-    const { bounds } = this.options
-
+  private resolve(context: ModifierContext): PartialBounds | null {
+    const { bounds, elementRect } = this.options
     if (!bounds) return null
-
-    let pageBounds: { left?: number; top?: number; right?: number; bottom?: number }
-
-    if (bounds === 'parent') {
-      const parent = element.parentElement
-      if (!parent) return null
-      const parentRect = parent.getBoundingClientRect()
-      pageBounds = {
-        left: parentRect.left,
-        top: parentRect.top,
-        right: parentRect.right,
-        bottom: parentRect.bottom,
-      }
-    } else if (bounds instanceof HTMLElement) {
-      const rect = bounds.getBoundingClientRect()
-      pageBounds = {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-      }
-    } else {
-      // Custom bounds — assume they're already in transform space
-      return bounds
-    }
-
-    // Convert page bounds to transform space
-    const rect = element.getBoundingClientRect()
-    const baseX = rect.left - startTransform.x
-    const baseY = rect.top - startTransform.y
-    const elW = size?.width ?? rect.width
-    const elH = size?.height ?? rect.height
-
-    const elementRect = this.options.elementRect
-
-    if (elementRect) {
-      return {
-        left: pageBounds.left !== undefined ? pageBounds.left - baseX - elW * elementRect.left : undefined,
-        top: pageBounds.top !== undefined ? pageBounds.top - baseY - elH * elementRect.top : undefined,
-        right: pageBounds.right !== undefined ? pageBounds.right - baseX - elW * elementRect.right : undefined,
-        bottom: pageBounds.bottom !== undefined ? pageBounds.bottom - baseY - elH * elementRect.bottom : undefined,
-      }
-    }
-
-    return {
-      left: pageBounds.left !== undefined ? pageBounds.left - baseX : undefined,
-      top: pageBounds.top !== undefined ? pageBounds.top - baseY : undefined,
-      right: pageBounds.right !== undefined ? pageBounds.right - baseX - elW : undefined,
-      bottom: pageBounds.bottom !== undefined ? pageBounds.bottom - baseY - elH : undefined,
-    }
+    const el = bounds === 'parent' ? context.element.parentElement : bounds
+    if (!el) return null
+    // Plain numbers are positions already.
+    if (!('nodeType' in el)) return el
+    return toPositionBounds(el.getBoundingClientRect(), context, elementRect)
   }
 }
 

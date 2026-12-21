@@ -26,6 +26,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -34,6 +35,8 @@ test.describe('Resize interactions', () => {
     const midY = before!.y + before!.height / 2
 
     await drag(page, rightEdgeX, midY, 80, 0)
+
+    await el.scrollIntoViewIfNeeded()
 
     const after = await el.boundingBox()
     expect(after).not.toBeNull()
@@ -48,6 +51,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -56,6 +60,8 @@ test.describe('Resize interactions', () => {
     const cornerY = before!.y + before!.height - 3
 
     await drag(page, cornerX, cornerY, 60, 40)
+
+    await el.scrollIntoViewIfNeeded()
 
     const after = await el.boundingBox()
     expect(after).not.toBeNull()
@@ -69,6 +75,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -78,6 +85,8 @@ test.describe('Resize interactions', () => {
 
     // Drag left by a large amount to try to go below min
     await drag(page, rightEdgeX, midY, -300, 0)
+
+    await el.scrollIntoViewIfNeeded()
 
     const after = await el.boundingBox()
     expect(after).not.toBeNull()
@@ -90,6 +99,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -98,6 +108,8 @@ test.describe('Resize interactions', () => {
     const midY = before!.y + before!.height / 2
 
     await drag(page, rightEdgeX, midY, 500, 0)
+
+    await el.scrollIntoViewIfNeeded()
 
     const after = await el.boundingBox()
     expect(after).not.toBeNull()
@@ -110,6 +122,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-aspect')
+    await el.scrollIntoViewIfNeeded()
     const before = await el.boundingBox()
     expect(before).not.toBeNull()
 
@@ -119,6 +132,8 @@ test.describe('Resize interactions', () => {
     const midY = before!.y + before!.height / 2
 
     await drag(page, rightEdgeX, midY, 80, 0)
+
+    await el.scrollIntoViewIfNeeded()
 
     const after = await el.boundingBox()
     expect(after).not.toBeNull()
@@ -133,6 +148,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const box = await el.boundingBox()
     expect(box).not.toBeNull()
 
@@ -144,7 +160,7 @@ test.describe('Resize interactions', () => {
     // Wait a moment for the cursor update handler to fire
     await page.waitForTimeout(100)
 
-    const cursor = await el.evaluate((el) => el.style.cursor)
+    const cursor = await el.evaluate((node) => node.style.cursor)
     expect(cursor).toBe('ew-resize')
   })
 
@@ -152,6 +168,7 @@ test.describe('Resize interactions', () => {
     await waitForReady(page)
 
     const el = page.locator('#resize-basic')
+    await el.scrollIntoViewIfNeeded()
     const box = await el.boundingBox()
     expect(box).not.toBeNull()
 
@@ -162,7 +179,7 @@ test.describe('Resize interactions', () => {
 
     await page.waitForTimeout(100)
 
-    const cursor = await el.evaluate((el) => el.style.cursor)
+    const cursor = await el.evaluate((node) => node.style.cursor)
     expect(cursor).toBe('nwse-resize')
   })
 })

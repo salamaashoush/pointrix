@@ -43,6 +43,12 @@ export interface ModifierContext {
   edges?: ActiveEdges
   size?: { width: number; height: number }
   startSize?: { width: number; height: number }
+  /** Pointer position in the viewport. Null when keys drive the interaction. */
+  pointer?: Point | null
+  /** How many screen pixels one local pixel covers, when an ancestor is scaled. */
+  scale?: Point
+  /** Call after scrolling, so the element follows in the same frame. */
+  onScroll?: () => void
 }
 
 export interface Modifier {
@@ -97,4 +103,24 @@ export function applyModifiers(modifiers: Modifier[], context: ModifierContext):
     modifiers[i].modify(context)
   }
   return context
+}
+
+/**
+ * Move an element to the position it was just given with a transition, then
+ * restore whatever transition it had. `done` runs once, also when interrupted
+ * by the returned function.
+ */
+export function transitionTransform(el: HTMLElement, duration: number, done?: () => void): () => void {
+  const previous = el.style.transition
+  let finished = false
+  const finish = () => {
+    if (finished) return
+    finished = true
+    clearTimeout(timer)
+    el.style.transition = previous
+    done?.()
+  }
+  el.style.transition = `transform ${duration}ms cubic-bezier(0.25, 1, 0.5, 1)`
+  const timer = setTimeout(finish, duration + 20)
+  return finish
 }

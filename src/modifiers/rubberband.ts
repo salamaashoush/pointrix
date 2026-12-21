@@ -1,4 +1,6 @@
-import type { Modifier, ModifierContext, Point } from '../types'
+import type { Modifier, ModifierContext } from '../types'
+import { toPositionBounds } from './bounds'
+import type { PartialBounds } from './bounds'
 
 export interface RubberbandOptions {
   bounds: { left?: number; top?: number; right?: number; bottom?: number } | 'parent'
@@ -11,7 +13,7 @@ export interface RubberbandOptions {
 export class RubberbandModifier implements Modifier {
   public name = 'rubberband'
   private options: RubberbandOptions
-  private transformBounds: { left?: number; top?: number; right?: number; bottom?: number } | null = null
+  private transformBounds: PartialBounds | null = null
 
   constructor(options: RubberbandOptions) {
     this.options = options
@@ -21,12 +23,12 @@ export class RubberbandModifier implements Modifier {
     // Convert page-space bounds to transform-space at drag start.
     // Transform-space bound = page bound - element's base position
     // Base position = element rect position - current transform
-    this.transformBounds = this.resolveTransformBounds(context.element, context.startPosition)
+    this.transformBounds = this.resolve(context)
   }
 
   modify(context: ModifierContext): void {
     if (!this.transformBounds) {
-      this.transformBounds = this.resolveTransformBounds(context.element, context.startPosition)
+      this.transformBounds = this.resolve(context)
     }
     const bounds = this.transformBounds
     if (!bounds) return
@@ -55,7 +57,7 @@ export class RubberbandModifier implements Modifier {
 
   onEnd(context: ModifierContext): void {
     if (!this.transformBounds) {
-      this.transformBounds = this.resolveTransformBounds(context.element, context.startPosition)
+      this.transformBounds = this.resolve(context)
     }
     const bounds = this.transformBounds
     if (!bounds) return
@@ -67,42 +69,10 @@ export class RubberbandModifier implements Modifier {
     if (bounds.bottom !== undefined) pos.y = Math.min(pos.y, bounds.bottom)
   }
 
-  private resolveTransformBounds(
-    element: HTMLElement,
-    startTransform: Point,
-  ): { left?: number; top?: number; right?: number; bottom?: number } | null {
+  private resolve(context: ModifierContext): PartialBounds | null {
     const { bounds } = this.options
-
-    let pageBounds: { left?: number; top?: number; right?: number; bottom?: number }
-
-    if (bounds === 'parent') {
-      const parent = element.parentElement
-      if (!parent) return null
-      const parentRect = parent.getBoundingClientRect()
-      pageBounds = {
-        left: parentRect.left,
-        top: parentRect.top,
-        right: parentRect.right,
-        bottom: parentRect.bottom,
-      }
-    } else {
-      pageBounds = bounds
-    }
-
-    // Convert page bounds to transform space:
-    // element's base position (without transform) = rect - transform
-    const rect = element.getBoundingClientRect()
-    const baseX = rect.left - startTransform.x
-    const baseY = rect.top - startTransform.y
-    const elW = rect.width
-    const elH = rect.height
-
-    return {
-      left: pageBounds.left !== undefined ? pageBounds.left - baseX : undefined,
-      top: pageBounds.top !== undefined ? pageBounds.top - baseY : undefined,
-      right: pageBounds.right !== undefined ? pageBounds.right - baseX - elW : undefined,
-      bottom: pageBounds.bottom !== undefined ? pageBounds.bottom - baseY - elH : undefined,
-    }
+    const region = bounds === 'parent' ? context.element.parentElement?.getBoundingClientRect() : bounds
+    return region ? toPositionBounds(region, context) : null
   }
 }
 

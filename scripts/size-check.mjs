@@ -1,30 +1,50 @@
-#!/usr/bin/env node
-import { readFileSync, statSync } from 'node:fs'
+// Bundles what an app would import, minified with its shared parts, and holds it to a budget.
 import { gzipSync } from 'node:zlib'
-import { resolve } from 'node:path'
 
-const limits = {
-  'dist/pointrix.mjs': 16 * 1024,
-  'dist/pointrix-nano.mjs': 4 * 1024,
-  'dist/pointrix-react.mjs': 13 * 1024,
-  'dist/pointrix-vue.mjs': 13 * 1024,
-}
+const KB = 1024
+const cases = [
+  ['drag', `export { draggable } from './dist/pointrix-drag.mjs'`, 8 * KB],
+  ['drag, from the main entry', `export { draggable } from './dist/pointrix.mjs'`, 8 * KB],
+  ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 6.5 * KB],
+  ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4.5 * KB],
+  ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 13 * KB],
+  [
+    'drag, drop and sort',
+    `export { draggable } from './dist/pointrix-drag.mjs'
+     export { dropzone } from './dist/pointrix-dropzone.mjs'
+     export { sortable } from './dist/pointrix-sortable.mjs'`,
+    14.5 * KB,
+  ],
+  ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 8.5 * KB],
+  ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 8.5 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 20 * KB],
+]
 
 let failed = false
-for (const [file, limit] of Object.entries(limits)) {
-  const path = resolve(file)
-  try {
-    statSync(path)
-  } catch {
-    console.error(`MISSING ${file} (run \`bun run build\` first)`)
-    failed = true
-    continue
-  }
-  const gz = gzipSync(readFileSync(path)).length
-  const status = gz <= limit ? 'OK' : 'FAIL'
-  const pct = ((gz / limit) * 100).toFixed(1)
-  console.log(`${status.padEnd(4)} ${file.padEnd(28)} ${gz.toString().padStart(6)} B gzip / ${limit} B limit (${pct}%)`)
-  if (gz > limit) failed = true
+for (const [name, code, limit] of cases) {
+  const result = await Bun.build({
+    entrypoints: ['entry'],
+    minify: true,
+    target: 'browser',
+    external: ['react', 'vue', 'solid-js', '@barqjs/core'],
+    plugins: [
+      {
+        name: 'entry',
+        setup(build) {
+          build.onResolve({ filter: /^entry$/ }, () => ({ path: 'entry', namespace: 'virtual' }))
+          build.onResolve({ filter: /^\.\/dist/, namespace: 'virtual' }, (a) => ({
+            path: `${process.cwd()}/${a.path}`,
+          }))
+          build.onLoad({ filter: /.*/, namespace: 'virtual' }, () => ({ contents: code, loader: 'js' }))
+        },
+      },
+    ],
+  })
+  const size = gzipSync(await result.outputs[0].text(), { level: 9 }).length
+  const ok = size <= limit
+  failed ||= !ok
+  console.log(
+    `${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(28)}${(size / KB).toFixed(1).padStart(6)} KB gzip, limit ${limit / KB}`,
+  )
 }
-
 process.exit(failed ? 1 : 0)

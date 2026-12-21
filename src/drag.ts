@@ -1,9 +1,12 @@
-// Optimized drag addon for pointrix-nano (~2KB minified)
+// Dragging: axis, bounds, grid, momentum, modifiers, keyboard and drop zones
 
-import { Pointrix, InteractionEvent, PointrixOptions } from './nano'
-import type { Modifier, ModifierContext } from './types'
-import { applyModifiers, prefersReducedMotion } from './types'
-import { DropzoneManager } from './dropzone'
+import { Pointrix } from './nano'
+import type { InteractionEvent, PointrixOptions } from './nano'
+import type { Modifier, ModifierContext, Point } from './types'
+import { applyModifiers, prefersReducedMotion, transitionTransform } from './types'
+import { Space, readPlacement, writePlacement } from './space'
+import type { Placement } from './space'
+import { drops } from './drops'
 import { setDraggableAttrs, setDraggingAttrs, clearDraggableAttrs, announce, getMessages } from './aria'
 
 export interface DragOptions extends PointrixOptions {
@@ -22,8 +25,9 @@ export interface DragOptions extends PointrixOptions {
   grid?: { x: number; y: number }
   /**
    * Momentum/inertia after release.
-   * - `friction` is applied per second (frame-rate independent). Default 0.95.
-   * - `minSpeed` is px/s below which momentum stops. Default 0.1.
+   * - `friction` is the share of velocity left after one second. Default 0.13,
+   *   close to native scrolling. 0 stops at once, 1 never stops.
+   * - `minSpeed` is px/s below which momentum stops. Default 5.
    * - `minVelocity` is px/s at lift-off required to start momentum. Default 10.
    */
   momentum?: boolean | { friction?: number; minSpeed?: number; minVelocity?: number }
@@ -33,9 +37,20 @@ export interface DragOptions extends PointrixOptions {
   onDragStart?: (event: DragEvent) => void
   onDragMove?: (event: DragEvent) => void
   onDragEnd?: (event: DragEvent) => void
+  /** The element came to rest: right after onDragEnd, or once momentum or a snap-back finishes. */
+  onDragSettle?: (position: Point) => void
+  /**
+   * Keyboard dragging: Space or Enter picks up and drops, arrows move, Shift
+   * moves further, Escape puts back. On by default unless `aria` is false.
+   * `step` is in pixels (default 10, or one `grid` cell).
+   */
+  keyboard?: boolean | { step?: number; largeStep?: number }
 }
 
 export interface DragEvent extends InteractionEvent {
+  /** Position of the element, as getPosition() returns it. */
+  x: number
+  y: number
   dx: number
   dy: number
   totalX: number
@@ -44,19 +59,37 @@ export interface DragEvent extends InteractionEvent {
   velocityY: number
 }
 
+/** Elements where Space and Enter already mean something. */
+const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary'
+
+const ARROWS: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+
+interface Bounds {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 export class Draggable extends Pointrix {
   private dragOptions: DragOptions
-  private transform = { x: 0, y: 0 }
+  private transform: Placement = { x: 0, y: 0, rest: '' }
   private startTransform = { x: 0, y: 0 }
-  private bounds: DOMRect | null = null
-  private momentum: { vx: number; vy: number; active: boolean } = { vx: 0, vy: 0, active: false }
-  private transformNormalized = false
+  private space = new Space()
+  private travelled = { x: 0, y: 0 }
+  private bounds: Bounds | null = null
+  private momentum = { vx: 0, vy: 0, frame: 0 }
   private detectedAxis: 'x' | 'y' | null = null
   private cachedSize = { width: 0, height: 0 }
-  /**
-   * Stable getRect closure we can hand to DropzoneManager without allocating
-   * an arrow per frame. Bound in the constructor.
-   */
+  private stopTransition: (() => void) | null = null
+  private bound = new AbortController()
+  private dragBinding: AbortController | null = null
+  /** One closure for the drop zones, so no arrow is allocated per frame. */
   private _boundGetRect: () => DOMRect = () => this.getRect()
   private modifierContext: ModifierContext = {
     position: { x: 0, y: 0 },
@@ -65,12 +98,20 @@ export class Draggable extends Pointrix {
     startPosition: { x: 0, y: 0 },
     delta: { x: 0, y: 0 },
     size: { width: 0, height: 0 },
+    pointer: null,
+    scale: { x: 1, y: 1 },
+    onScroll: () => this.followScroll(),
   }
+  private pointerScratch = { x: 0, y: 0 }
   private cachedDragEvent: DragEvent = {
     target: null as unknown as HTMLElement,
     originalEvent: null as unknown as PointerEvent,
     pointers: [],
     isPrimary: true,
+    cancelled: false,
+    input: 'pointer',
+    x: 0,
+    y: 0,
     dx: 0,
     dy: 0,
     totalX: 0,
@@ -80,441 +121,416 @@ export class Draggable extends Pointrix {
   }
 
   constructor(element: HTMLElement, options: DragOptions = {}) {
-    super(element, {
-      ...options,
-      onStart: (e) => {
-        this.handleDragStart(e)
-        options.onStart?.(e)
-      },
-      onMove: (e) => {
-        this.handleDragMove(e)
-        options.onMove?.(e)
-      },
-      onEnd: (e) => {
-        this.handleDragEnd(e)
-        options.onEnd?.(e)
-      },
-    })
-
-    this.dragOptions = options
-
-    // Set lower priority for drag interactions (resize has priority 10)
+    super(element, options)
+    this.dragOptions = { ...options }
     this.priority = 5
+    this.maxPointers = 1
 
-    // Set cursor
-    if (options.styleCursor !== false) {
-      element.style.cursor = options.cursorChecker ? options.cursorChecker('idle') : 'grab'
-    }
+    this.setCursor('idle')
+    if (options.aria !== false) setDraggableAttrs(element)
 
-    // ARIA
-    if (options.aria !== false) {
-      setDraggableAttrs(element)
-    }
+    const { signal } = this.bound
+    element.addEventListener('keydown', this.onKeyDown, { signal })
+    element.addEventListener('blur', () => this.endVirtual(), { signal })
+  }
+
+  private setCursor(action: 'idle' | 'grab' | 'grabbing'): void {
+    const { styleCursor, cursorChecker } = this.dragOptions
+    if (styleCursor === false) return
+    this.element.style.cursor = cursorChecker ? cursorChecker(action) : action === 'grabbing' ? 'grabbing' : 'grab'
   }
 
   protected shouldHandleEvent(e: PointerEvent): boolean {
-    if (!this.dragOptions.handle) return true
+    const { handle } = this.dragOptions
+    if (!handle) return true
+    const target = e.target as Element
+    if (typeof handle !== 'string') return handle.contains(target)
+    const found = target.closest?.(handle)
+    return !!found && this.element.contains(found)
+  }
 
-    let handleEl: Element | null = null
-    if (typeof this.dragOptions.handle === 'string') {
-      handleEl = this.element.querySelector(this.dragOptions.handle)
+  /** Touching a moving element catches it, as it does in native scrolling. */
+  protected handlePointerDown(): void {
+    this.stopMotion()
+  }
+
+  private stopMotion(): void {
+    if (this.momentum.frame) {
+      cancelAnimationFrame(this.momentum.frame)
+      this.momentum.frame = 0
+      this.element.style.willChange = ''
+    }
+    if (this.stopTransition) {
+      // Hold the element where it is on screen, not where it was heading.
+      readPlacement(this.element, this.transform)
+      this.stopTransition()
+      writePlacement(this.element, this.transform)
+    }
+  }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const { keyboard = this.dragOptions.aria !== false, handle, grid } = this.dragOptions
+    if (!keyboard || e.altKey || e.ctrlKey || e.metaKey) return
+    const target = e.target as Element
+    const toggles = e.key === ' ' || e.key === 'Enter'
+
+    if (!this.virtual) {
+      const grip =
+        target === this.element ||
+        (typeof handle === 'string' ? target.matches(handle) : handle !== undefined && handle === target)
+      if (!toggles || !grip || (!handle && target.matches(NATIVE_CONTROLS))) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.stopMotion()
+      const rect = this.getRect()
+      const origin = this.getOrigin()
+      this.startVirtual(rect.left + rect.width / 2 - origin.x, rect.top + rect.height / 2 - origin.y)
+      return
+    }
+
+    if (toggles) {
+      e.preventDefault()
+      e.stopPropagation()
+      this.endVirtual()
+      return
+    }
+    const arrow = ARROWS[e.key]
+    if (!arrow) return
+    e.preventDefault()
+    e.stopPropagation()
+    const { step = 10, largeStep = step * 5 } = typeof keyboard === 'object' ? keyboard : {}
+    const distance = e.shiftKey ? largeStep : step
+    const dx = arrow[0] * Math.max(distance, grid?.x ?? 0) * this.space.scaleX
+    const dy = arrow[1] * Math.max(distance, grid?.y ?? 0) * this.space.scaleY
+    const { x, y } = this.transform
+    this.moveVirtual(dx, dy)
+    // Held back by bounds: undo, or the way back would need the same number of presses.
+    if (this.transform.x === x && this.transform.y === y) this.moveVirtual(-dx, -dy)
+    this.element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+
+  private resolveBounds(): Bounds | null {
+    const { bounds } = this.dragOptions
+    if (!bounds) return null
+    const element = this.element
+    const rect = this.getRect(element)
+    let region: { left?: number; top?: number; right?: number; bottom?: number }
+    if (bounds === 'parent') {
+      region = this.getRect((element.offsetParent || element.ownerDocument.body) as HTMLElement)
+    } else if ('nodeType' in bounds) {
+      region = this.getRect(bounds)
     } else {
-      handleEl = this.dragOptions.handle
+      region = bounds
     }
-
-    if (!handleEl) return false
-    return handleEl.contains(e.target as Node)
+    // In transform space: the values of `transform` that keep the element inside the region.
+    const { scaleX, scaleY } = this.space
+    const { x, y } = this.transform
+    const x1 = ((region.left ?? -Infinity) - rect.left) / scaleX + x
+    const x2 = ((region.right ?? Infinity) - rect.right) / scaleX + x
+    const y1 = ((region.top ?? -Infinity) - rect.top) / scaleY + y
+    const y2 = ((region.bottom ?? Infinity) - rect.bottom) / scaleY + y
+    // An element larger than its region pans across it, so the limits swap.
+    return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }
   }
 
-  private readCurrentTransform(element: HTMLElement) {
-    const style = window.getComputedStyle(element)
-    const matrix = style.transform
-
-    if (matrix && matrix !== 'none') {
-      const values = matrix.match(/matrix.*\((.+)\)/)
-      if (values) {
-        const parts = values[1].split(', ')
-        this.transform.x = parseFloat(parts[4]) || 0
-        this.transform.y = parseFloat(parts[5]) || 0
-      }
-    } else if (!this.transformNormalized) {
-      // First time with no existing transform — start at 0,0
-      this.transform.x = 0
-      this.transform.y = 0
-    }
-
-    if (!this.transformNormalized) {
-      // Normalize to inline translate3d on first read
-      element.style.transform = `translate3d(${this.transform.x}px, ${this.transform.y}px, 0)`
-      this.transformNormalized = true
-    }
+  private fillContext(vx: number, vy: number, dx: number, dy: number): ModifierContext {
+    const ctx = this.modifierContext
+    ctx.position.x = this.transform.x
+    ctx.position.y = this.transform.y
+    ctx.velocity.x = vx
+    ctx.velocity.y = vy
+    ctx.element = this.element
+    ctx.startPosition.x = this.startTransform.x
+    ctx.startPosition.y = this.startTransform.y
+    ctx.delta.x = dx
+    ctx.delta.y = dy
+    ctx.size!.width = this.cachedSize.width
+    ctx.size!.height = this.cachedSize.height
+    ctx.scale!.x = this.space.scaleX
+    ctx.scale!.y = this.space.scaleY
+    return ctx
   }
 
-  private handleDragStart(e: InteractionEvent) {
-    const element = e.target
+  protected handleStart(e: InteractionEvent): void {
+    const element = this.element
+    const options = this.dragOptions
 
-    // ARIA
-    if (this.dragOptions.aria !== false) {
+    if (options.aria !== false) {
       setDraggingAttrs(element, true)
       announce(getMessages().dragPickedUp)
     }
 
-    // Reset per-drag axis detection state (used by `axis: 'auto'`).
+    this.stopMotion()
     this.detectedAxis = null
-
-    // Always re-read the current transform from the DOM to sync with
-    // any external changes (e.g. Resizable modifying the transform)
-    this.readCurrentTransform(element)
-
-    if (this.dragOptions.styleCursor !== false) {
-      element.style.cursor = this.dragOptions.cursorChecker ? this.dragOptions.cursorChecker('grabbing') : 'grabbing'
-    }
-    element.style.willChange = 'transform'
-
-    // Store start transform
+    // Always from the DOM: a Resizable or the page's own code may have moved the element.
+    readPlacement(element, this.transform)
+    writePlacement(element, this.transform)
     this.startTransform.x = this.transform.x
     this.startTransform.y = this.transform.y
+    this.space.capture(element)
 
-    // Calculate bounds if needed
-    // Bounds are in transform-space: what values of this.transform.{x,y} keep
-    // the element within the bounding region. The formula for any region is:
-    //   minX = region.left  - rect.left  + startTransform.x
-    //   maxX = region.right - rect.right + startTransform.x
-    // This accounts for the element's actual offset within the parent.
-    if (this.dragOptions.bounds) {
-      const rect = this.getRect(element)
-      const tx = this.startTransform.x
-      const ty = this.startTransform.y
+    this.setCursor('grabbing')
+    element.style.willChange = 'transform'
 
-      let region: { left: number; top: number; right: number; bottom: number }
+    const rect = this.getRect(element)
+    this.cachedSize.width = rect.width / this.space.scaleX
+    this.cachedSize.height = rect.height / this.space.scaleY
+    this.bounds = this.resolveBounds()
 
-      if (this.dragOptions.bounds === 'parent') {
-        const parent = (element.offsetParent || document.body) as HTMLElement
-        const pr = this.getRect(parent)
-        region = { left: pr.left, top: pr.top, right: pr.right, bottom: pr.bottom }
-      } else if (this.dragOptions.bounds instanceof HTMLElement) {
-        const br = this.getRect(this.dragOptions.bounds)
-        region = { left: br.left, top: br.top, right: br.right, bottom: br.bottom }
-      } else {
-        const b = this.dragOptions.bounds
-        region = {
-          left: b.left ?? -Infinity,
-          top: b.top ?? -Infinity,
-          right: b.right ?? Infinity,
-          bottom: b.bottom ?? Infinity,
-        }
-      }
-
-      const minX = region.left - rect.left + tx
-      const minY = region.top - rect.top + ty
-      const maxX = region.right - rect.right + tx
-      const maxY = region.bottom - rect.bottom + ty
-
-      // Store as DOMRect: left=minX, top=minY, right=maxX, bottom=maxY
-      // DOMRect(x, y, width, height) → right = x + width, bottom = y + height
-      this.bounds = new DOMRect(minX, minY, maxX - minX, maxY - minY)
+    if (options.modifiers?.length) {
+      const ctx = this.fillContext(0, 0, 0, 0)
+      for (const mod of options.modifiers) mod.onStart?.(ctx)
     }
 
-    // Stop momentum if active
-    this.momentum.active = false
-
-    // Cache element size at drag start (honors rectChecker)
-    const startRect = this.getRect(e.target)
-    this.cachedSize.width = startRect.width
-    this.cachedSize.height = startRect.height
-
-    // Call modifier onStart hooks
-    if (this.dragOptions.modifiers?.length) {
-      const ctx = this.modifierContext
-      ctx.position.x = this.startTransform.x
-      ctx.position.y = this.startTransform.y
-      ctx.velocity.x = 0
-      ctx.velocity.y = 0
-      ctx.element = e.target
-      ctx.startPosition.x = this.startTransform.x
-      ctx.startPosition.y = this.startTransform.y
-      ctx.delta.x = 0
-      ctx.delta.y = 0
-      ctx.size!.width = this.cachedSize.width
-      ctx.size!.height = this.cachedSize.height
-      for (const mod of this.dragOptions.modifiers) {
-        mod.onStart?.(ctx)
-      }
+    if (!this.virtual) {
+      this.dragBinding = new AbortController()
+      element.ownerDocument.addEventListener(
+        'scroll',
+        () => {
+          if (this.space.readScroll()) this.invalidate()
+        },
+        { capture: true, passive: true, signal: this.dragBinding.signal },
+      )
     }
 
-    // Fire drag start event
-    if (this.dragOptions.onDragStart) {
-      this.dragOptions.onDragStart(this.createDragEvent(e, 0, 0))
-    }
-
-    if (this.dragOptions.droppable) {
-      DropzoneManager.onDragStart(e.target)
-    }
+    options.onDragStart?.(this.createDragEvent(e, 0, 0))
+    if (options.droppable) drops.manager?.onDragStart(element)
   }
 
-  private handleDragMove(e: InteractionEvent) {
+  private followScroll(): void {
+    if (!this.space.readScroll()) return
+    this.invalidate()
+    this.flush()
+  }
+
+  protected handleMove(e: InteractionEvent): void {
+    const options = this.dragOptions
     const pointer = e.pointers[0]
     let dx = pointer.total.x
     let dy = pointer.total.y
 
-    // Auto-detect axis from initial movement direction (axis: 'auto')
-    if (this.dragOptions.axis === 'auto' && this.detectedAxis === null) {
-      const absX = Math.abs(dx)
-      const absY = Math.abs(dy)
-      if (absX > 0 || absY > 0) {
-        this.detectedAxis = absX > absY ? 'x' : 'y'
-      }
+    if (options.axis === 'auto' && this.detectedAxis === null && (dx !== 0 || dy !== 0)) {
+      this.detectedAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
     }
+    const axis = options.axis === 'auto' ? this.detectedAxis : options.axis
 
-    // Apply axis constraints
-    const effectiveAxis = this.dragOptions.axis === 'auto' ? this.detectedAxis : this.dragOptions.axis
-    if (effectiveAxis === 'x') dy = 0
-    else if (effectiveAxis === 'y') dx = 0
+    this.space.toLocal(dx, dy, !this.virtual, this.travelled)
+    let x = this.startTransform.x + (axis === 'y' ? 0 : this.travelled.x)
+    let y = this.startTransform.y + (axis === 'x' ? 0 : this.travelled.y)
+    if (axis === 'x') dy = 0
+    else if (axis === 'y') dx = 0
 
-    // Calculate new position
-    let x = this.startTransform.x + dx
-    let y = this.startTransform.y + dy
-
-    // Apply grid snapping
-    if (this.dragOptions.grid) {
-      x = Math.round(x / this.dragOptions.grid.x) * this.dragOptions.grid.x
-      y = Math.round(y / this.dragOptions.grid.y) * this.dragOptions.grid.y
+    if (options.grid) {
+      x = Math.round(x / options.grid.x) * options.grid.x
+      y = Math.round(y / options.grid.y) * options.grid.y
     }
-
-    // Apply bounds
     if (this.bounds) {
       x = Math.max(this.bounds.left, Math.min(x, this.bounds.right))
       y = Math.max(this.bounds.top, Math.min(y, this.bounds.bottom))
     }
-
-    // Apply modifiers (run after inline bounds/grid logic)
-    if (this.dragOptions.modifiers?.length) {
-      const ctx = this.modifierContext
-      ctx.position.x = x
-      ctx.position.y = y
-      ctx.velocity.x = pointer.velocity.x
-      ctx.velocity.y = pointer.velocity.y
-      ctx.element = e.target
-      ctx.startPosition.x = this.startTransform.x
-      ctx.startPosition.y = this.startTransform.y
-      ctx.delta.x = pointer.delta.x
-      ctx.delta.y = pointer.delta.y
-      ctx.size!.width = this.cachedSize.width
-      ctx.size!.height = this.cachedSize.height
-      // Modifiers mutate ctx in place — read the final position back off of it.
-      applyModifiers(this.dragOptions.modifiers, ctx)
-      x = ctx.position.x
-      y = ctx.position.y
-    }
-
-    // Update transform in place — no per-frame allocation.
     this.transform.x = x
     this.transform.y = y
-    this.applyTransform(e.target)
 
-    // Store velocity for momentum
-    if (this.dragOptions.momentum) {
-      this.momentum.vx = pointer.velocity.x
-      this.momentum.vy = pointer.velocity.y
+    if (options.modifiers?.length) {
+      const ctx = this.fillContext(pointer.velocity.x, pointer.velocity.y, pointer.delta.x, pointer.delta.y)
+      ctx.pointer = this.clientPoint(pointer.current)
+      applyModifiers(options.modifiers, ctx)
+      this.transform.x = ctx.position.x
+      this.transform.y = ctx.position.y
     }
+    writePlacement(this.element, this.transform)
 
-    // Fire drag move event — build once, share with dropzone manager.
-    const dragMoveEvent = this.createDragEvent(e, dx, dy)
-    if (this.dragOptions.onDragMove) {
-      this.dragOptions.onDragMove(dragMoveEvent)
-    }
-
-    if (this.dragOptions.droppable) {
-      // Pass our rectChecker through so zones hit-test against our custom
-      // geometry rather than calling getBoundingClientRect themselves.
-      DropzoneManager.onDragMove(e.target, pointer.current, dragMoveEvent, this._boundGetRect)
+    const event = this.createDragEvent(e, dx, dy)
+    options.onDragMove?.(event)
+    if (options.droppable && this.isActive) {
+      drops.manager?.onDragMove(this.element, pointer.current, event, this._boundGetRect)
     }
   }
 
-  private handleDragEnd(e: InteractionEvent) {
-    const element = e.target
+  private clientPoint(p: Point): Point | null {
+    if (this.virtual) return null
+    this.pointerScratch.x = p.x
+    this.pointerScratch.y = p.y
+    if (this.dragOptions.origin) {
+      const origin = this.getOrigin()
+      this.pointerScratch.x += origin.x
+      this.pointerScratch.y += origin.y
+    }
+    return this.pointerScratch
+  }
 
-    // ARIA
-    if (this.dragOptions.aria !== false) {
+  protected handleEnd(e: InteractionEvent, revert: boolean): void {
+    const element = this.element
+    const options = this.dragOptions
+    const pointer = e.pointers[0]
+    this.dragBinding?.abort()
+    this.dragBinding = null
+
+    if (options.aria !== false) {
       setDraggingAttrs(element, false)
-      announce(getMessages().dragDropped)
+      const messages = getMessages()
+      announce(e.cancelled ? messages.dragCancelled : messages.dragDropped)
     }
+    this.setCursor('grab')
 
-    if (this.dragOptions.styleCursor !== false) {
-      element.style.cursor = this.dragOptions.cursorChecker ? this.dragOptions.cursorChecker('grab') : 'grab'
-    }
-
-    // Calculate final drag distance
     const dx = this.transform.x - this.startTransform.x
     const dy = this.transform.y - this.startTransform.y
+    const from = { x: this.transform.x, y: this.transform.y }
 
-    // Start momentum animation if enabled (minVelocity default 10 px/s)
-    const momOpt = this.dragOptions.momentum
-    const minV = typeof momOpt === 'object' ? (momOpt.minVelocity ?? 10) : 10
-    if (momOpt && (Math.abs(this.momentum.vx) > minV || Math.abs(this.momentum.vy) > minV)) {
-      this.startMomentum()
-    } else {
-      element.style.willChange = ''
-    }
-
-    // Call modifier onEnd hooks (reuses cached ctx, each mutates in place)
-    if (this.dragOptions.modifiers?.length) {
-      const pointer = e.pointers[0]
-      const ctx = this.modifierContext
-      ctx.position.x = this.transform.x
-      ctx.position.y = this.transform.y
-      ctx.velocity.x = pointer?.velocity.x ?? 0
-      ctx.velocity.y = pointer?.velocity.y ?? 0
-      ctx.element = e.target
-      ctx.startPosition.x = this.startTransform.x
-      ctx.startPosition.y = this.startTransform.y
-      ctx.delta.x = dx
-      ctx.delta.y = dy
-      ctx.size!.width = this.cachedSize.width
-      ctx.size!.height = this.cachedSize.height
-
-      for (const mod of this.dragOptions.modifiers) {
-        mod.onEnd?.(ctx)
-      }
-
-      const finalX = ctx.position.x
-      const finalY = ctx.position.y
-      if (finalX !== this.transform.x || finalY !== this.transform.y) {
-        this.transform.x = finalX
-        this.transform.y = finalY
-        // Animate the snap-back with a CSS transition (respect reduced-motion)
-        if (!prefersReducedMotion()) {
-          element.style.transition = 'transform 300ms cubic-bezier(0.25, 1, 0.5, 1)'
-          this.applyTransform(element)
-          const cleanup = () => {
-            element.style.transition = ''
-            element.removeEventListener('transitionend', cleanup)
-          }
-          element.addEventListener('transitionend', cleanup)
-        } else {
-          this.applyTransform(element)
-        }
+    if (options.modifiers?.length) {
+      const ctx = this.fillContext(pointer.velocity.x, pointer.velocity.y, dx, dy)
+      ctx.pointer = null
+      for (const mod of options.modifiers) mod.onEnd?.(ctx)
+      if (!e.cancelled) {
+        this.transform.x = ctx.position.x
+        this.transform.y = ctx.position.y
       }
     }
-
-    if (this.dragOptions.droppable) {
-      const pointer = e.pointers[0]
-      const pos = pointer?.current ?? { x: 0, y: 0 }
-      DropzoneManager.onDragEnd(e.target, pos, this.createDragEvent(e, dx, dy), this._boundGetRect)
+    if (revert) {
+      this.transform.x = this.startTransform.x
+      this.transform.y = this.startTransform.y
     }
 
-    if (this.dragOptions.onDragEnd) {
-      this.dragOptions.onDragEnd(this.createDragEvent(e, dx, dy))
+    const event = this.createDragEvent(e, dx, dy)
+    if (options.droppable) {
+      if (e.cancelled) drops.manager?.onDragCancel(element)
+      else drops.manager?.onDragEnd(element, pointer.current, event, this._boundGetRect)
     }
+
+    const jumped = this.transform.x !== from.x || this.transform.y !== from.y
+    const flies =
+      !jumped && !e.cancelled && e.input === 'pointer' && options.momentum && this.startMomentum(pointer.velocity)
+    if (!flies) element.style.willChange = ''
+    if (jumped) {
+      if (!prefersReducedMotion()) {
+        this.stopTransition = transitionTransform(element, 300, () => {
+          this.stopTransition = null
+          this.settle()
+        })
+      }
+      writePlacement(element, this.transform)
+    }
+
+    options.onDragEnd?.(event)
+    if (!flies && !this.stopTransition) this.settle()
   }
 
-  private startMomentum() {
-    this.momentum.active = true
-    const momOpt = this.dragOptions.momentum
-    // friction is 0..1 remaining-velocity-per-second (0.95 = 5% loss/sec)
-    const friction = typeof momOpt === 'object' ? (momOpt.friction ?? 0.95) : 0.95
-    const minSpeed = typeof momOpt === 'object' ? (momOpt.minSpeed ?? 0.1) : 0.1
+  private settle(): void {
+    this.dragOptions.onDragSettle?.(this.getPosition())
+  }
 
-    let lastTime = performance.now()
+  private startMomentum(velocity: Point): boolean {
+    const { momentum, axis } = this.dragOptions
+    const { friction = 0.13, minSpeed = 5, minVelocity = 10 } = typeof momentum === 'object' ? momentum : {}
+    const locked = axis === 'auto' ? this.detectedAxis : axis
+    const m = this.momentum
+    const local = { x: 0, y: 0 }
+    this.space.toLocal(velocity.x, velocity.y, false, local)
+    m.vx = locked === 'y' ? 0 : local.x
+    m.vy = locked === 'x' ? 0 : local.y
+    if (prefersReducedMotion() || Math.max(Math.abs(m.vx), Math.abs(m.vy)) <= minVelocity) return false
 
+    let last = performance.now()
     const animate = (now: number) => {
-      if (!this.momentum.active) return
-
-      // Real dt — works correctly on 30/60/120/240Hz displays.
-      const dt = Math.min(100, now - lastTime) / 1000 // cap at 100ms (tab-switch)
-      lastTime = now
-
-      // Frame-rate-independent friction: v *= friction^dt
+      // The cap keeps a tab that was in the background from jumping.
+      const dt = Math.max(0, Math.min(100, now - last)) / 1000
+      last = now
       const decay = Math.pow(friction, dt)
-      this.momentum.vx *= decay
-      this.momentum.vy *= decay
+      m.vx *= decay
+      m.vy *= decay
 
-      if (Math.abs(this.momentum.vx) < minSpeed && Math.abs(this.momentum.vy) < minSpeed) {
-        this.momentum.active = false
+      if (Math.abs(m.vx) < minSpeed && Math.abs(m.vy) < minSpeed) {
+        m.frame = 0
         this.element.style.willChange = ''
+        this.settle()
         return
       }
 
-      this.transform.x += this.momentum.vx * dt
-      this.transform.y += this.momentum.vy * dt
-
-      if (this.bounds) {
-        if (this.transform.x < this.bounds.left || this.transform.x > this.bounds.right) {
-          this.momentum.vx *= -0.5
-          this.transform.x = Math.max(this.bounds.left, Math.min(this.transform.x, this.bounds.right))
+      const t = this.transform
+      t.x += m.vx * dt
+      t.y += m.vy * dt
+      const b = this.bounds
+      if (b) {
+        if (t.x < b.left || t.x > b.right) {
+          m.vx *= -0.5
+          t.x = Math.max(b.left, Math.min(t.x, b.right))
         }
-        if (this.transform.y < this.bounds.top || this.transform.y > this.bounds.bottom) {
-          this.momentum.vy *= -0.5
-          this.transform.y = Math.max(this.bounds.top, Math.min(this.transform.y, this.bounds.bottom))
+        if (t.y < b.top || t.y > b.bottom) {
+          m.vy *= -0.5
+          t.y = Math.max(b.top, Math.min(t.y, b.bottom))
         }
       }
-
-      this.applyTransform(this.element)
-      requestAnimationFrame(animate)
+      writePlacement(this.element, t)
+      m.frame = requestAnimationFrame(animate)
     }
-
-    requestAnimationFrame(animate)
+    m.frame = requestAnimationFrame(animate)
+    return true
   }
 
-  private applyTransform(element: HTMLElement) {
-    element.style.transform = `translate3d(${this.transform.x}px, ${this.transform.y}px, 0)`
-  }
-
-  private createDragEvent(e: InteractionEvent, dx: number, dy: number): DragEvent {
+  private createDragEvent(e: InteractionEvent, totalX: number, totalY: number): DragEvent {
     const pointer = e.pointers[0]
     const evt = this.cachedDragEvent
     evt.target = e.target
     evt.originalEvent = e.originalEvent
     evt.pointers = e.pointers
     evt.isPrimary = e.isPrimary
+    evt.cancelled = e.cancelled
+    evt.input = e.input
+    evt.x = this.transform.x
+    evt.y = this.transform.y
     evt.dx = pointer?.delta.x || 0
     evt.dy = pointer?.delta.y || 0
-    evt.totalX = dx
-    evt.totalY = dy
+    evt.totalX = totalX
+    evt.totalY = totalY
     evt.velocityX = pointer?.velocity.x || 0
     evt.velocityY = pointer?.velocity.y || 0
     return evt
   }
 
-  setPosition(x: number, y: number) {
+  /** Move the element, stopping any momentum. Keeps its rotation and scale. */
+  setPosition(x: number, y: number): void {
+    this.stopMotion()
+    readPlacement(this.element, this.transform)
     this.transform.x = x
     this.transform.y = y
-    this.applyTransform(this.element)
+    writePlacement(this.element, this.transform)
   }
 
-  getPosition() {
-    return { ...this.transform }
+  getPosition(): Point {
+    return { x: this.transform.x, y: this.transform.y }
   }
 
   /**
-   * Update drag options in place. Safe to call mid-interaction — callbacks
-   * take effect immediately, and data options (axis, bounds, grid, modifiers,
-   * momentum, etc.) apply from the next move event. Cursor is re-applied if
-   * it has changed.
+   * How far the element has moved through its content since the drag started,
+   * in screen pixels, scrolling included.
+   */
+  getDisplacement(): Point {
+    return { x: this.travelled.x * this.space.scaleX, y: this.travelled.y * this.space.scaleY }
+  }
+
+  /**
+   * Update drag options in place. Safe mid-interaction: callbacks take effect
+   * immediately, and data options apply from the next move.
    */
   updateOptions(partial: Partial<DragOptions>): void {
-    // Forward base-class options (threshold, touchAction, etc.)
     super.updateOptions(partial)
-    // Then subclass-specific keys
     Object.assign(this.dragOptions, partial)
-    // Re-apply idle cursor if relevant option changed and we're not dragging
     if (('cursorChecker' in partial || 'styleCursor' in partial) && !this.interacting) {
-      if (this.dragOptions.styleCursor !== false) {
-        this.element.style.cursor = this.dragOptions.cursorChecker ? this.dragOptions.cursorChecker('idle') : 'grab'
-      } else {
-        this.element.style.cursor = ''
-      }
+      if (this.dragOptions.styleCursor === false) this.element.style.cursor = ''
+      else this.setCursor('idle')
     }
   }
 
-  destroy() {
+  destroy(): void {
+    if (this.isActive && this.dragOptions?.droppable) drops.manager?.onDragCancel(this.element)
     super.destroy()
+    // The constructor can get here through an already aborted signal, before the fields exist.
+    this.bound?.abort()
+    this.dragBinding?.abort()
+    if (this.momentum) this.stopMotion()
     this.element.style.cursor = ''
     this.element.style.willChange = ''
-    this.momentum.active = false
-    if (this.dragOptions.aria !== false) {
-      clearDraggableAttrs(this.element)
-    }
+    if (this.dragOptions?.aria !== false) clearDraggableAttrs(this.element)
   }
 }
 

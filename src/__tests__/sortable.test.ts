@@ -214,9 +214,9 @@ describe('Sortable', () => {
       // Item 2 (i=2) should move to item 3's position: offset = 150-100 = +50
       expect(items[2].style.transform).toBe('translateY(50px)')
       // Item 0 should NOT move (it's outside the [to, from) range)
-      expect(items[0].style.transform).toBe('translateY(0px)')
+      expect(items[0].style.transform).toBe('')
       // Item 4 should NOT move
-      expect(items[4].style.transform).toBe('translateY(0px)')
+      expect(items[4].style.transform).toBe('')
 
       firePointerUp(document, { clientX: 150, clientY: 60 })
     })
@@ -238,9 +238,9 @@ describe('Sortable', () => {
       // Item 3 (i=3) should move to item 2's position: offset = 100-150 = -50
       expect(items[3].style.transform).toBe('translateY(-50px)')
       // Item 0 should NOT move
-      expect(items[0].style.transform).toBe('translateY(0px)')
+      expect(items[0].style.transform).toBe('')
       // Item 4 should NOT move
-      expect(items[4].style.transform).toBe('translateY(0px)')
+      expect(items[4].style.transform).toBe('')
 
       firePointerUp(document, { clientX: 150, clientY: 190 })
     })

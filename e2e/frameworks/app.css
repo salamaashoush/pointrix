@@ -1,0 +1,23 @@
+body {
+  margin: 0;
+  font: 16px/1.5 sans-serif;
+}
+#box {
+  position: absolute;
+  left: 220px;
+  top: 100px;
+  width: 100px;
+  height: 100px;
+  background: #d3200d;
+}
+#list {
+  margin: 0;
+  padding: 0;
+  width: 200px;
+  list-style: none;
+}
+#list li {
+  box-sizing: border-box;
+  height: 40px;
+  border: 1px solid;
+}

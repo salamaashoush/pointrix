@@ -480,12 +480,15 @@ describe('Resizable', () => {
 
   describe('destroy', () => {
     it('cleans up event listeners', () => {
-      const removeEventListenerSpy = vi.spyOn(el, 'removeEventListener')
-      instance = new Resizable(el)
-
+      const onResizeStart = vi.fn()
+      instance = new Resizable(el, { onResizeStart })
       instance.destroy()
 
-      expect(removeEventListenerSpy).toHaveBeenCalledWith('pointermove', expect.any(Function))
+      el.dispatchEvent(new PointerEvent('pointermove', { clientX: 199, clientY: 100, bubbles: true }))
+      firePointerDown(el, { clientX: 199, clientY: 100 })
+
+      expect(el.style.cursor).toBe('')
+      expect(onResizeStart).not.toHaveBeenCalled()
     })
 
     it('cleans up cursor style', () => {

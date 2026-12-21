@@ -11,6 +11,7 @@ export interface AriaMessages {
   dropped: (label: string, position: number, total: number) => string
   dragPickedUp: string
   dragDropped: string
+  dragCancelled: string
 }
 
 const defaultMessages: AriaMessages = {
@@ -21,6 +22,7 @@ const defaultMessages: AriaMessages = {
   dropped: (label, pos, total) => `Dropped ${label} in position ${pos} of ${total}`,
   dragPickedUp: 'Picked up',
   dragDropped: 'Dropped',
+  dragCancelled: 'Cancelled',
 }
 
 let messages: AriaMessages = { ...defaultMessages }

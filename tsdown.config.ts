@@ -1,29 +1,28 @@
 import { defineConfig } from 'tsdown'
 
-const shared = {
-  format: ['esm', 'cjs'] as const,
-  dts: true,
+// One build for every entry. The parts they share, such as the drop zone
+// registry, become common chunks, so mixing sub-paths gives one copy of each.
+export default defineConfig({
+  entry: {
+    pointrix: 'src/index.ts',
+    'pointrix-nano': 'src/nano.ts',
+    'pointrix-drag': 'src/drag.ts',
+    'pointrix-resize': 'src/resize.ts',
+    'pointrix-gesture': 'src/gesture.ts',
+    'pointrix-dropzone': 'src/dropzone.ts',
+    'pointrix-sortable': 'src/sortable.ts',
+    'pointrix-modifiers': 'src/modifiers/index.ts',
+    'pointrix-react': 'src/react.ts',
+    'pointrix-vue': 'src/vue.ts',
+    'pointrix-barq': 'src/barq.ts',
+    'pointrix-solid': 'src/solid.ts',
+    'pointrix-svelte': 'src/svelte.ts',
+  },
+  format: ['esm', 'cjs'],
+  dts: { sourcemap: false },
   minify: true,
-  treeshake: true,
-}
-
-export default defineConfig([
-  { entry: { 'pointrix-nano': 'src/nano.ts' }, ...shared, clean: true },
-  { entry: { 'pointrix-drag': 'src/drag.ts' }, ...shared },
-  { entry: { 'pointrix-resize': 'src/resize.ts' }, ...shared },
-  { entry: { 'pointrix-gesture': 'src/gesture.ts' }, ...shared },
-  { entry: { 'pointrix-dropzone': 'src/dropzone.ts' }, ...shared },
-  { entry: { 'pointrix-sortable': 'src/sortable.ts' }, ...shared },
-  { entry: { 'pointrix-modifiers': 'src/modifiers/index.ts' }, ...shared },
-  { entry: { pointrix: 'src/index.ts' }, ...shared },
-  {
-    entry: { 'pointrix-react': 'src/react.tsx' },
-    ...shared,
-    deps: { neverBundle: ['react'] },
-  },
-  {
-    entry: { 'pointrix-vue': 'src/vue.ts' },
-    ...shared,
-    deps: { neverBundle: ['vue'] },
-  },
-])
+  fixedExtension: true,
+  target: 'es2022',
+  platform: 'browser',
+  deps: { neverBundle: ['react', 'vue', '@barqjs/core', 'solid-js'] },
+})

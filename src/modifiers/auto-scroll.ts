@@ -1,147 +1,121 @@
-import type { Modifier, ModifierContext } from '../types'
+import type { Modifier, ModifierContext, Point } from '../types'
 
 export interface AutoScrollOptions {
+  /** What to scroll. Default: every scrollable ancestor, innermost first, then the page. */
   container?: HTMLElement | Window
+  /** Top speed, in pixels per 60 Hz frame (default 10). */
   speed?: number
+  /** Distance from an edge at which scrolling starts (default 50). */
   margin?: number
+  /** How soon top speed is reached on the way to the edge. 1 is only at the edge (default 5). */
   acceleration?: number
 }
 
+const FRAME = 1000 / 60
+
+/** Scrolls while the pointer is near an edge, and keeps going when it is held still there. */
 export class AutoScrollModifier implements Modifier {
   public name = 'auto-scroll'
-  private options: Required<AutoScrollOptions>
-  private animationFrame: number | null = null
-  private cachedContainer: HTMLElement | Window | null = null
-  private cachedContainerRect: { left: number; top: number; right: number; bottom: number } | null = null
+  private options: Required<Omit<AutoScrollOptions, 'container'>> & { container: HTMLElement | null }
+  private frame = 0
+  private last = 0
+  private pointer: Point = { x: 0, y: 0 }
+  private targets: Element[] | null = null
+  private onScroll: (() => void) | undefined
 
-  constructor(options?: AutoScrollOptions) {
-    this.options = {
-      container: options?.container ?? window,
-      speed: options?.speed ?? 10,
-      margin: options?.margin ?? 50,
-      acceleration: options?.acceleration ?? 5,
-    }
+  constructor(options: AutoScrollOptions = {}) {
+    const { container, speed = 10, margin = 50, acceleration = 5 } = options
+    this.options = { container: container && 'nodeType' in container ? container : null, speed, margin, acceleration }
   }
 
   onStart(context: ModifierContext): void {
-    this.animationFrame = null
-    this.cachedContainer = this.resolveContainer(context.element)
-    // Cache the container rect for the window case (stable dimensions)
-    if (this.cachedContainer === window || this.cachedContainer instanceof Window) {
-      this.cachedContainerRect = {
-        left: 0,
-        top: 0,
-        right: window.innerWidth,
-        bottom: window.innerHeight,
-      }
-    } else {
-      this.cachedContainerRect = null
-    }
+    this.stop()
+    this.targets = this.findTargets(context.element)
   }
 
   modify(context: ModifierContext): void {
-    const container = this.cachedContainer ?? this.resolveContainer(context.element)
-    const containerRect = this.cachedContainerRect ?? this.getContainerRect(container)
-    const { margin, speed, acceleration } = this.options
-
-    const pointerX = context.position.x + context.delta.x
-    const pointerY = context.position.y + context.delta.y
-
-    let scrollX = 0
-    let scrollY = 0
-
-    // Check distance from right edge
-    const distRight = containerRect.right - pointerX
-    if (distRight < margin && distRight > 0) {
-      const intensity = 1 - distRight / margin
-      scrollX = Math.min(speed, intensity * acceleration * speed)
-    }
-
-    // Check distance from left edge
-    const distLeft = pointerX - containerRect.left
-    if (distLeft < margin && distLeft > 0) {
-      const intensity = 1 - distLeft / margin
-      scrollX = -Math.min(speed, intensity * acceleration * speed)
-    }
-
-    // Check distance from bottom edge
-    const distBottom = containerRect.bottom - pointerY
-    if (distBottom < margin && distBottom > 0) {
-      const intensity = 1 - distBottom / margin
-      scrollY = Math.min(speed, intensity * acceleration * speed)
-    }
-
-    // Check distance from top edge
-    const distTop = pointerY - containerRect.top
-    if (distTop < margin && distTop > 0) {
-      const intensity = 1 - distTop / margin
-      scrollY = -Math.min(speed, intensity * acceleration * speed)
-    }
-
-    if (scrollX !== 0 || scrollY !== 0) {
-      this.performScroll(container, scrollX, scrollY)
-    }
-    // auto-scroll doesn't modify context — it just side-effects the scroll.
+    if (context.pointer === null) return
+    this.targets ??= this.findTargets(context.element)
+    this.onScroll = context.onScroll
+    this.pointer.x = context.pointer?.x ?? context.position.x + context.delta.x
+    this.pointer.y = context.pointer?.y ?? context.position.y + context.delta.y
+    if (this.frame) return
+    this.last = performance.now()
+    if (this.scroll(1)) this.frame = requestAnimationFrame(this.tick)
   }
 
   onEnd(): void {
-    if (this.animationFrame !== null) {
-      cancelAnimationFrame(this.animationFrame)
-      this.animationFrame = null
-    }
-    this.cachedContainer = null
-    this.cachedContainerRect = null
+    this.stop()
+    this.targets = null
   }
 
-  private resolveContainer(element: HTMLElement): HTMLElement | Window {
-    if (this.options.container !== window) {
-      return this.options.container
-    }
+  private stop(): void {
+    if (this.frame) cancelAnimationFrame(this.frame)
+    this.frame = 0
+  }
 
-    let parent = element.parentElement
-    while (parent) {
-      const style = getComputedStyle(parent)
-      const overflow = style.overflow + style.overflowX + style.overflowY
-      if (/auto|scroll/.test(overflow)) {
-        return parent
+  private tick = (now: number): void => {
+    const frames = Math.max(0, Math.min(now - this.last, 100)) / FRAME
+    this.last = now
+    // Still set while `onScroll` runs `modify` again, so that call does not start a second loop.
+    const moving = this.scroll(frames)
+    if (moving) this.onScroll?.()
+    this.frame = moving && this.targets ? requestAnimationFrame(this.tick) : 0
+  }
+
+  private findTargets(element: HTMLElement): Element[] {
+    if (this.options.container) return [this.options.container]
+    const doc = element.ownerDocument
+    const page = doc.scrollingElement ?? doc.documentElement
+    const found: Element[] = []
+    for (let el = element.parentElement; el && el !== page && el !== doc.body; el = el.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(el)
+      if (/auto|scroll/.test(overflowX + overflowY)) found.push(el)
+    }
+    found.push(page)
+    return found
+  }
+
+  /** Speed for one axis, from -1 to 1. */
+  private pull(at: number, start: number, end: number): number {
+    const { acceleration } = this.options
+    // A box smaller than two margins would pull both ways at its centre.
+    const margin = Math.min(this.options.margin, (end - start) / 3)
+    if (at < start + margin) return -Math.min(1, ((start + margin - at) / margin) * acceleration)
+    if (at > end - margin) return Math.min(1, ((at - end + margin) / margin) * acceleration)
+    return 0
+  }
+
+  private scroll(frames: number): boolean {
+    const { x, y } = this.pointer
+    const { speed, margin } = this.options
+    let doneX = false
+    let doneY = false
+    for (const el of this.targets ?? []) {
+      const page = el === el.ownerDocument.scrollingElement || el === el.ownerDocument.documentElement
+      const r = page ? null : el.getBoundingClientRect()
+      const left = r?.left ?? 0
+      const top = r?.top ?? 0
+      const right = r?.right ?? window.innerWidth
+      const bottom = r?.bottom ?? window.innerHeight
+      const near = page || (x > left - margin && x < right + margin && y > top - margin && y < bottom + margin)
+      if (!near) continue
+      const px = doneX ? 0 : this.pull(x, left, right)
+      const py = doneY ? 0 : this.pull(y, top, bottom)
+      // Only scrolling tells whether there was room: at its end, the next one out takes over.
+      if (px) {
+        const before = el.scrollLeft
+        el.scrollLeft += px * speed * frames
+        doneX = el.scrollLeft !== before || frames === 0
       }
-      parent = parent.parentElement
-    }
-
-    return window
-  }
-
-  private getContainerRect(container: HTMLElement | Window): {
-    left: number
-    top: number
-    right: number
-    bottom: number
-  } {
-    if (container === window || container instanceof Window) {
-      return {
-        left: 0,
-        top: 0,
-        right: window.innerWidth,
-        bottom: window.innerHeight,
+      if (py) {
+        const before = el.scrollTop
+        el.scrollTop += py * speed * frames
+        doneY = el.scrollTop !== before || frames === 0
       }
+      if (doneX && doneY) break
     }
-
-    const rect = (container as HTMLElement).getBoundingClientRect()
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-    }
-  }
-
-  private performScroll(container: HTMLElement | Window, dx: number, dy: number): void {
-    if (container === window || container instanceof Window) {
-      window.scrollBy(dx, dy)
-    } else {
-      ;(container as HTMLElement).scrollLeft += dx
-      ;(container as HTMLElement).scrollTop += dy
-    }
+    return doneX || doneY
   }
 }
 

@@ -1,4 +1,4 @@
-// Ultra-minimal core for pointer interactions (~3KB minified)
+// Pointer engine: tracking, arbitration between instances, frame batching
 
 export interface Point {
   x: number
@@ -21,6 +21,10 @@ export interface InteractionEvent {
   pointers: PointerState[]
   isPrimary: boolean
   originalEvent: PointerEvent
+  /** True on the final event of an interaction that was cancelled instead of completed. */
+  cancelled: boolean
+  /** What is driving the interaction. */
+  input: 'pointer' | 'keyboard'
 }
 
 export interface PointrixOptions {
@@ -33,10 +37,15 @@ export interface PointrixOptions {
   onHold?: (event: InteractionEvent) => void
   threshold?: number // Movement threshold before starting interaction
   preventScroll?: boolean
-  holdDelay?: number // Hold delay in ms before interaction starts
+  /**
+   * Hold delay in ms before the interaction starts. Moving further than
+   * `threshold` before it elapses gives the gesture back to the browser, so a
+   * touch list can use `{ holdDelay: 200, touchAction: 'pan-y' }` and still scroll.
+   */
+  holdDelay?: number
   holdDuration?: number // Duration in ms before onHold fires (default 600)
   doubleTapDelay?: number // Max ms between taps to register double-tap (default 300)
-  mouseButtons?: number // Bitmask: 1=left, 2=right, 4=middle. 0=any
+  mouseButtons?: number // Bitmask: 1=left, 2=right, 4=middle. 0=any. Default: the main button
   allowFrom?: string // CSS selector — only start if target matches
   ignoreFrom?: string // CSS selector — don't start if target matches
   touchAction?: string // CSS touch-action value (default 'none')
@@ -69,6 +78,10 @@ export interface PointrixOptions {
    * pointer coordinates are inconvenient.
    */
   origin?: HTMLElement | 'parent' | { x: number; y: number }
+  /** Swallow the click a browser fires after a drag, so links and buttons do not activate (default true). */
+  preventClick?: boolean
+  /** Destroy the instance when this signal aborts. */
+  signal?: AbortSignal
 }
 
 // Shared RAF scheduler for all instances.
@@ -135,73 +148,147 @@ function scheduleUpdate() {
   })
 }
 
+/** Controls that need the pointer for themselves: a drag starting here would break typing and selection. */
+const EDITABLE = 'input, textarea, select, option, [contenteditable=""], [contenteditable="true"]'
+
+const VIRTUAL_POINTER = -1
+
 export class Pointrix {
   protected element: HTMLElement
   protected options: PointrixOptions
   protected pointers = new Map<number, PointerState>()
-  private pointersCache: PointerState[] = []
+  protected pointersCache: PointerState[] = []
   protected isActive = false
-  protected lastUpdate = 0
   protected priority: number = 0 // Higher priority wins
+  /** Pointers past this count are ignored, so a second finger cannot make a drag jump. */
+  protected maxPointers = Infinity
+  /** Pointers needed before the interaction starts. */
+  protected minPointers = 1
+  /** Observers follow every pointer without claiming it, and take over once they start. */
+  protected observer = false
+  /** True while the interaction is driven by keys. */
+  protected virtual = false
+  private lastUpdate = 0
+  private lastMove = 0
+  private forced = false
+  private moved = false
   private _enabled = true
   private holdTimer: ReturnType<typeof setTimeout> | null = null
   private holdEventTimer: ReturnType<typeof setTimeout> | null = null
   private lastTapTime = 0
   private lastTapTarget: EventTarget | null = null
+  private listening: AbortController | null = null
+  private destroyed = false
+  private _originScratch = { x: 0, y: 0 }
+  private _cachedEvent: InteractionEvent = {
+    target: null as unknown as HTMLElement,
+    pointers: [],
+    isPrimary: true,
+    originalEvent: null as unknown as PointerEvent,
+    cancelled: false,
+    input: 'pointer',
+  }
+
+  private static elementInstances = new WeakMap<HTMLElement, Pointrix[]>()
+  private static activeInstance = new WeakMap<HTMLElement, Pointrix>()
+  private static elementListeners = new WeakMap<HTMLElement, AbortController>()
+  /** Events an inner element already took, so nested interactables do not all move at once. */
+  private static claimed = new WeakSet<Event>()
+
+  constructor(element: HTMLElement, options: PointrixOptions = {}) {
+    this.element = element
+    this.options = { ...options }
+
+    const existing = Pointrix.elementInstances.get(element)
+    if (existing) {
+      existing.push(this)
+    } else {
+      Pointrix.elementInstances.set(element, [this])
+      element.style.touchAction = this.options.touchAction ?? 'none'
+      element.style.userSelect = 'none'
+      element.style.webkitUserSelect = 'none'
+      Pointrix.listen(element)
+    }
+
+    const { signal } = this.options
+    if (signal?.aborted) this.destroy()
+    else signal?.addEventListener('abort', () => this.destroy(), { once: true })
+  }
+
+  private static listen(element: HTMLElement): void {
+    const controller = new AbortController()
+    const { signal } = controller
+    Pointrix.elementListeners.set(element, controller)
+    element.addEventListener('pointerdown', (e) => Pointrix.route(element, e), { signal })
+    // Images and links start a native drag, which would cancel the pointer mid-way.
+    element.addEventListener(
+      'dragstart',
+      (e) => {
+        if (Pointrix.elementInstances.get(element)?.some((i) => i.pointers.size > 0)) e.preventDefault()
+      },
+      { signal },
+    )
+    // touch-action is fixed when a touch starts. When it allows panning, only a
+    // touchmove listener that was already there can stop the scroll after a hold.
+    element.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!e.cancelable) return
+        if (Pointrix.elementInstances.get(element)?.some((i) => i.isActive && i.options.preventScroll !== false)) {
+          e.preventDefault()
+        }
+      },
+      { signal, passive: false },
+    )
+  }
+
+  /** Decide which instance on an element takes a pointer. */
+  private static route(element: HTMLElement, e: PointerEvent): void {
+    const instances = Pointrix.elementInstances.get(element)
+    if (!instances) return
+
+    for (const instance of instances) {
+      if (instance.observer && instance.accepts(e)) instance.addPointer(e)
+    }
+    if (Pointrix.claimed.has(e)) return
+    if (instances.some((i) => i.observer && i.isActive)) return
+
+    const active = Pointrix.activeInstance.get(element)
+    if (active) {
+      if (active.addPointer(e)) Pointrix.claimed.add(e)
+      return
+    }
+
+    let best: Pointrix | null = null
+    for (const instance of instances) {
+      if (instance.observer || (best && instance.priority <= best.priority)) continue
+      if (instance.accepts(e)) best = instance
+    }
+    if (best?.addPointer(e)) Pointrix.claimed.add(e)
+  }
 
   get enabled(): boolean {
     return this._enabled
   }
   set enabled(value: boolean) {
     this._enabled = value
-    if (!value && this.isActive) {
-      this.cancel()
-    }
+    if (!value) this.cancel()
+  }
+
+  get interacting(): boolean {
+    return this.isActive
   }
 
   /**
-   * Cancel an in-progress interaction. Fires onCancel/onEnd in that order,
-   * clears internal state, and removes global pointer listeners. Safe to call
-   * at any time — no-op when no interaction is active.
+   * Cancel an in-progress interaction. Fires onCancel, then onEnd, with
+   * `event.cancelled` set, and never drops. No-op when nothing is active.
+   *
+   * @param revert put the element back where the interaction found it, which is
+   *   what Escape and a pointer taken over by the browser do (default false)
    */
-  cancel(): void {
-    if (!this.isActive && this.pointers.size === 0) return
-    const wasActive = this.isActive
-    const sentinel = getSentinelEvent()
-    const cancelEvent = wasActive ? this.createEvent(sentinel) : null
-
-    this.pointers.clear()
-    this.pointersCache.length = 0
-    this.isActive = false
-    if (wasActive && _activeInteractionCount > 0) _activeInteractionCount--
-    dirtyInstances.delete(this)
-    if (Pointrix.activeInstance.get(this.element) === this) {
-      Pointrix.activeInstance.set(this.element, null)
-    }
-    this.clearHoldTimers()
-    this.removeDocumentListeners()
-
-    if (cancelEvent) {
-      this.options.onCancel?.(cancelEvent)
-      this.options.onEnd?.(cancelEvent)
-    }
-  }
-
-  private clearHoldTimers(): void {
-    if (this.holdTimer) {
-      clearTimeout(this.holdTimer)
-      this.holdTimer = null
-    }
-    if (this.holdEventTimer) {
-      clearTimeout(this.holdEventTimer)
-      this.holdEventTimer = null
-    }
-  }
-
-  private removeDocumentListeners(): void {
-    document.removeEventListener('pointermove', this.onPointerMove)
-    document.removeEventListener('pointerup', this.onPointerUp)
-    document.removeEventListener('pointercancel', this.onPointerUp)
+  cancel(revert = false): void {
+    if (this.pointers.size === 0) return
+    this.finish(getSentinelEvent(), true, revert)
   }
 
   /**
@@ -215,13 +302,8 @@ export class Pointrix {
   }
 
   /**
-   * Return the origin offset `(ox, oy)` that the library subtracts from raw
-   * pointer clientX/Y before reporting them. Resolved lazily each call so
-   * scroll/resize are followed transparently.
-   *
-   * Returns a fresh object — safe to store and read at any time. Internal
-   * hot paths avoid this in favor of `resolveOriginInto()` to prevent
-   * per-frame allocation.
+   * The origin offset the library subtracts from raw pointer coordinates.
+   * Resolved on each call so scroll and resize are followed.
    */
   getOrigin(): { x: number; y: number } {
     const out = { x: 0, y: 0 }
@@ -229,488 +311,435 @@ export class Pointrix {
     return out
   }
 
-  /** Write the current origin offset into `out`. Zero-allocation. */
   private resolveOriginInto(out: { x: number; y: number }): void {
-    const origin = this.options.origin
-    if (!origin) {
-      out.x = 0
-      out.y = 0
-      return
-    }
-    if (origin === 'parent') {
-      const parent = this.element.offsetParent as HTMLElement | null
-      if (!parent) {
-        out.x = 0
-        out.y = 0
-        return
-      }
-      const r = this.getRect(parent)
+    const { origin } = this.options
+    out.x = 0
+    out.y = 0
+    if (!origin) return
+    const el = origin === 'parent' ? (this.element.offsetParent as HTMLElement | null) : origin
+    if (!el) return
+    if ('nodeType' in el) {
+      const r = this.getRect(el)
       out.x = r.left
       out.y = r.top
-      return
+    } else {
+      out.x = el.x
+      out.y = el.y
     }
-    if (origin instanceof HTMLElement) {
-      const r = this.getRect(origin)
-      out.x = r.left
-      out.y = r.top
-      return
-    }
-    out.x = origin.x
-    out.y = origin.y
   }
-  /** Per-instance scratch that `resolveOriginInto` writes into on hot paths. */
-  private _originScratch = { x: 0, y: 0 }
 
-  /** Mutate the existing pointersCache in place (pointerdown/up are rare, but no reason to allocate). */
+  /**
+   * Update options in place, with no teardown. Safe to call mid-interaction.
+   */
+  updateOptions(partial: Partial<PointrixOptions>): void {
+    Object.assign(this.options, partial)
+    if ('touchAction' in partial) {
+      this.element.style.touchAction = this.options.touchAction ?? 'none'
+    }
+  }
+
+  // Hooks for subclasses. The matching option callback runs right after each.
+  protected handleStart(_e: InteractionEvent): void {}
+  protected handleMove(_e: InteractionEvent): void {}
+  protected handleEnd(_e: InteractionEvent, _revert: boolean): void {}
+  /** A pointer left but others are still down. */
+  protected handlePointerLoss(): void {}
+  protected handlePointerDown(): void {}
+
+  protected shouldHandleEvent(_e: PointerEvent): boolean {
+    return true
+  }
+
+  protected accepts(e: PointerEvent): boolean {
+    if (!this._enabled) return false
+    const { mouseButtons, ignoreFrom, allowFrom } = this.options
+    if (mouseButtons ? !(e.buttons & mouseButtons) : mouseButtons === undefined && e.button > 0) return false
+    const target = e.target as Element | null
+    if (target?.closest) {
+      if (ignoreFrom && target.closest(ignoreFrom)) return false
+      if (allowFrom && !target.closest(allowFrom)) return false
+      if (!allowFrom && target !== this.element) {
+        const editable = target.closest(EDITABLE)
+        if (editable && editable !== this.element && this.element.contains(editable)) return false
+      }
+    }
+    return this.shouldHandleEvent(e)
+  }
+
   private rebuildPointersCache(): void {
     const cache = this.pointersCache
     cache.length = 0
     for (const p of this.pointers.values()) cache.push(p)
   }
 
-  /**
-   * Update options in place — no teardown, no listener churn.
-   * Safe to call mid-interaction. Options that trigger element-style side
-   * effects (touchAction) are re-applied here.
-   *
-   * Callbacks are replaced directly; most React hook integrations route
-   * callbacks through a stable ref and never call this path for them.
-   */
-  updateOptions(partial: Partial<PointrixOptions>): void {
-    Object.assign(this.options, partial)
-    // Side effects for the few options that touch element styles
-    if ('touchAction' in partial) {
-      this.element.style.touchAction = this.options.touchAction ?? 'none'
-    }
-  }
-
-  get interacting(): boolean {
-    return this.isActive
-  }
-
-  // Static registry for coordinating multiple instances on same element
-  private static elementInstances = new WeakMap<HTMLElement, Pointrix[]>()
-  private static activeInstance = new WeakMap<HTMLElement, Pointrix | null>()
-  private static elementListeners = new WeakMap<HTMLElement, (e: PointerEvent) => void>()
-
-  constructor(element: HTMLElement, options: PointrixOptions = {}) {
-    this.element = element
-    this.options = {
-      threshold: 3,
-      preventScroll: true,
-      styleCursor: true,
-      ...options,
-    }
-
-    // Register this instance
-    this.registerInstance()
-
-    // Optimize element for interactions (only if first instance)
-    const elementInstances = Pointrix.elementInstances.get(element)
-    if (elementInstances && elementInstances.length === 1) {
-      element.style.touchAction = this.options.touchAction ?? 'none'
-      element.style.userSelect = 'none'
-      element.style.webkitUserSelect = 'none'
-    }
-
-    // Bind event handlers
-    this.onPointerDown = this.onPointerDown.bind(this)
-    this.onPointerMove = this.onPointerMove.bind(this)
-    this.onPointerUp = this.onPointerUp.bind(this)
-
-    // Add listeners (only if first instance)
-    if (elementInstances && elementInstances.length === 1) {
-      const listener = (e: PointerEvent) => Pointrix.handleElementPointerDown(element, e)
-      Pointrix.elementListeners.set(element, listener)
-      element.addEventListener('pointerdown', listener)
-    }
-  }
-
-  private registerInstance() {
-    const existing = Pointrix.elementInstances.get(this.element)
-    if (existing) {
-      existing.push(this)
-    } else {
-      Pointrix.elementInstances.set(this.element, [this])
-    }
-  }
-
-  private unregisterInstance() {
-    const instances = Pointrix.elementInstances.get(this.element)
-    if (!instances) return
-    const index = instances.indexOf(this)
-    if (index >= 0) {
-      instances.splice(index, 1)
-      if (instances.length === 0) {
-        Pointrix.elementInstances.delete(this.element)
-        Pointrix.activeInstance.delete(this.element)
-        Pointrix.elementListeners.delete(this.element)
-      } else {
-        Pointrix.elementInstances.set(this.element, instances)
-      }
-    }
-  }
-
-  // Virtual method for subclasses to decide if they should handle an event
-  protected shouldHandleEvent(_e: PointerEvent): boolean {
-    return true
-  }
-
-  private checkEventFilters(e: PointerEvent): boolean {
-    const target = e.target as Element
-    if (!target) return true
-    if (this.options.ignoreFrom && target.closest(this.options.ignoreFrom)) return false
-    if (this.options.allowFrom && !target.closest(this.options.allowFrom)) return false
-    return true
-  }
-
-  // Static method to handle pointer events for all instances on an element
-  private static handleElementPointerDown(element: HTMLElement, e: PointerEvent) {
-    const instances = Pointrix.elementInstances.get(element)
-    if (!instances) return
-    const activeInstance = Pointrix.activeInstance.get(element)
-
-    // If there's already an active instance, let it continue
-    if (activeInstance) {
-      activeInstance.onPointerDown(e)
-      return
-    }
-
-    // Check all instances to see which should handle this event
-    let handlingInstance: Pointrix | null = null
-    let highestPriority = -1
-
-    for (const instance of instances) {
-      const shouldHandle = instance.checkEventFilters(e) && instance.shouldHandleEvent(e)
-
-      if (shouldHandle && instance.enabled && instance.priority > highestPriority) {
-        handlingInstance = instance
-        highestPriority = instance.priority
-      }
-    }
-
-    // If we found an instance to handle the event
-    if (handlingInstance) {
-      Pointrix.activeInstance.set(element, handlingInstance)
-      handlingInstance.handlePointerDown(e)
-    }
-  }
-
-  // This is now called by the static handler when this instance is selected
-  private onPointerDown(e: PointerEvent) {
-    this.handlePointerDown(e)
-  }
-
-  private handlePointerDown(e: PointerEvent) {
-    // Mouse button filter
-    if (this.options.mouseButtons && !(e.buttons & this.options.mouseButtons)) return
-
-    // Prevent default to avoid scrolling
-    if (this.options.preventScroll) e.preventDefault()
-
-    // Translate into origin-local space if the user configured an origin.
-    // Without an origin, (ox, oy) is (0, 0) and this is a free identity op.
-    this.resolveOriginInto(this._originScratch)
-    const x = e.clientX - this._originScratch.x
-    const y = e.clientY - this._originScratch.y
-    const pointer: PointerState = {
-      id: e.pointerId,
+  private track(id: number, x: number, y: number, timestamp: number): void {
+    this.pointers.set(id, {
+      id,
       start: { x, y },
       current: { x, y },
       previous: { x, y },
       delta: { x: 0, y: 0 },
       total: { x: 0, y: 0 },
       velocity: { x: 0, y: 0 },
-      timestamp: e.timeStamp,
-    }
-
-    this.pointers.set(e.pointerId, pointer)
+      timestamp,
+    })
     this.rebuildPointersCache()
+  }
 
-    // Add global listeners. Only ask for a non-passive pointermove if we
-    // might call preventDefault to block scroll — passive listeners let the
-    // browser skip its synchronous main-thread block per event, which makes
-    // non-interacting touch scrolls smoother.
+  /** Returns true if this instance took the pointer. */
+  private addPointer(e: PointerEvent): boolean {
+    if (this.virtual) this.cancel()
+    if (this.pointers.size >= this.maxPointers) return false
+    if (this.options.preventScroll !== false) e.preventDefault()
+
+    this.resolveOriginInto(this._originScratch)
+    this.track(e.pointerId, e.clientX - this._originScratch.x, e.clientY - this._originScratch.y, e.timeStamp)
     if (this.pointers.size === 1) {
-      document.addEventListener('pointermove', this.onPointerMove, {
-        passive: !this.options.preventScroll,
-      })
-      document.addEventListener('pointerup', this.onPointerUp)
-      document.addEventListener('pointercancel', this.onPointerUp)
+      if (!this.observer) Pointrix.activeInstance.set(this.element, this)
+      this.listenToDocument()
     }
+    this.handlePointerDown()
 
-    // Hold event timer (fires onHold if pointer stays still)
     if (this.options.onHold) {
       if (this.holdEventTimer) clearTimeout(this.holdEventTimer)
       this.holdEventTimer = setTimeout(() => {
         this.holdEventTimer = null
-        if (this.pointers.size > 0 && !this.isActive) {
-          this.options.onHold!(this.createEvent(e))
-        }
+        if (this.pointers.size > 0 && !this.isActive) this.options.onHold?.(this.createEvent(e))
       }, this.options.holdDuration ?? 600)
     }
 
-    // Hold delay: wait before starting the interaction
-    const holdDelay = this.options.holdDelay ?? 0
+    const { holdDelay = 0, threshold } = this.options
     if (holdDelay > 0) {
       if (this.holdTimer) clearTimeout(this.holdTimer)
       this.holdTimer = setTimeout(() => {
         this.holdTimer = null
-        if (!this.isActive && this.pointers.size > 0) {
-          this.start(e)
-        }
+        if (!this.isActive && this.pointers.size > 0) this.start(e)
       }, holdDelay)
-    } else if (this.options.threshold === 0) {
-      // Start tracking if threshold is 0 and no hold delay
+    } else if (threshold === 0 && !this.isActive) {
       this.start(e)
     }
+    return true
   }
 
-  private onPointerMove(e: PointerEvent) {
+  /** Follow the pointers from the document, so they are not lost outside the element. */
+  private listenToDocument(): void {
+    this.listening?.abort()
+    this.listening = new AbortController()
+    const { signal } = this.listening
+    const doc = this.element.ownerDocument
+    doc.addEventListener('pointermove', this.onPointerMove, { signal, passive: this.options.preventScroll === false })
+    doc.addEventListener('pointerup', this.onPointerUp, { signal })
+    doc.addEventListener('pointercancel', this.onPointerCancel, { signal })
+    doc.addEventListener('keydown', this.onEscape, { signal, capture: true })
+  }
+
+  private onEscape = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !this.isActive) return
+    e.preventDefault()
+    e.stopPropagation()
+    this.cancel(true)
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
     const pointer = this.pointers.get(e.pointerId)
     if (!pointer) return
 
-    // Origin translates every reported coord so downstream math (threshold,
-    // deltas, totals, dropzone hit tests) is consistent with what the user
-    // configured. No-op when origin is absent.
     this.resolveOriginInto(this._originScratch)
-    const newX = e.clientX - this._originScratch.x
-    const newY = e.clientY - this._originScratch.y
+    const x = e.clientX - this._originScratch.x
+    const y = e.clientY - this._originScratch.y
+    if (pointer.current.x === x && pointer.current.y === y) return
+    pointer.current.x = x
+    pointer.current.y = y
+    this.lastMove = performance.now()
 
-    // Only update if position actually changed
-    if (pointer.current.x !== newX || pointer.current.y !== newY) {
-      pointer.current.x = newX
-      pointer.current.y = newY
-
-      // Check threshold
-      if (!this.isActive) {
-        const dx = pointer.current.x - pointer.start.x
-        const dy = pointer.current.y - pointer.start.y
-        const distance = Math.sqrt(dx * dx + dy * dy)
-
-        if (distance >= (this.options.threshold || 3)) {
-          // Threshold exceeded — clear hold timer and start normally
-          if (this.holdTimer) {
-            clearTimeout(this.holdTimer)
-            this.holdTimer = null
-          }
-          // Clear hold event timer on movement
-          if (this.holdEventTimer) {
-            clearTimeout(this.holdEventTimer)
-            this.holdEventTimer = null
-          }
-          this.start(e)
+    if (!this.isActive) {
+      const distance = Math.hypot(x - pointer.start.x, y - pointer.start.y)
+      if (distance >= (this.options.threshold ?? 3)) {
+        this.clearHoldEvent()
+        if (this.holdTimer) {
+          // Moved before the hold completed: this was a scroll or a swipe.
+          this.release()
+          return
         }
+        this.start(e)
       }
+    }
 
-      if (this.isActive) {
-        if (this.options.preventScroll) e.preventDefault()
-        dirtyInstances.add(this)
-        scheduleUpdate()
-      }
+    if (this.isActive) {
+      if (this.options.preventScroll !== false) e.preventDefault()
+      dirtyInstances.add(this)
+      scheduleUpdate()
     }
   }
 
-  private onPointerUp(e: PointerEvent) {
-    const pointer = this.pointers.get(e.pointerId)
-    if (!pointer) return
-
-    this.pointers.delete(e.pointerId)
-    this.rebuildPointersCache()
-
-    // Clear hold timers
-    this.clearHoldTimers()
-
-    // Remove global listeners when no pointers
-    if (this.pointers.size === 0) {
-      this.removeDocumentListeners()
-
-      if (this.isActive) {
-        this.end(e)
-      } else {
-        const interactionEvent = this.createEvent(e)
-
-        // Fire tap
-        if (this.options.onTap) {
-          this.options.onTap(interactionEvent)
-        }
-
-        // Check for double tap
-        const now = e.timeStamp
-        const doubleTapDelay = this.options.doubleTapDelay ?? 300
-        if (this.options.onDoubleTap && now - this.lastTapTime < doubleTapDelay && this.lastTapTarget === e.target) {
-          this.options.onDoubleTap(interactionEvent)
-        }
-
-        this.lastTapTime = now
-        this.lastTapTarget = e.target
-      }
+  private onPointerUp = (e: PointerEvent): void => {
+    if (!this.pointers.has(e.pointerId)) return
+    if (this.pointers.size > 1) {
+      this.dropPointer(e.pointerId)
+      return
     }
-  }
-
-  private start(e: PointerEvent) {
-    // Honor the global concurrent-interaction cap. If we're at the limit,
-    // drop the pointer silently — the interaction will never activate. This
-    // matches interact.js's behavior with `Interact.maxInteractions(n)`.
-    if (_maxInteractions > 0 && _activeInteractionCount >= _maxInteractions) {
-      this.pointers.delete(e.pointerId)
-      this.rebuildPointersCache()
+    if (this.isActive) {
+      this.finish(e, false, false)
       return
     }
 
+    const event = this.createEvent(e)
+    this.release()
+    if (this.minPointers > 1) return
+    this.options.onTap?.(event)
+    const delay = this.options.doubleTapDelay ?? 300
+    if (this.options.onDoubleTap && e.timeStamp - this.lastTapTime < delay && this.lastTapTarget === e.target) {
+      this.options.onDoubleTap(event)
+    }
+    this.lastTapTime = e.timeStamp
+    this.lastTapTarget = e.target
+  }
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    if (!this.pointers.has(e.pointerId)) return
+    if (this.pointers.size > 1) this.dropPointer(e.pointerId)
+    else this.finish(e, true, true)
+  }
+
+  private dropPointer(id: number): void {
+    if (this.isActive) this.flush()
+    this.pointers.delete(id)
+    this.rebuildPointersCache()
+    this.handlePointerLoss()
+  }
+
+  private start(e: PointerEvent): void {
+    if (this.pointers.size < this.minPointers) return
+    if (_maxInteractions > 0 && _activeInteractionCount >= _maxInteractions) {
+      this.release()
+      return
+    }
+
+    if (this.observer) {
+      for (const other of Pointrix.elementInstances.get(this.element) ?? []) {
+        if (other !== this && !other.observer) other.cancel()
+      }
+    }
+
+    this.clearHoldTimers()
     this.isActive = true
+    this.moved = false
+    this.lastUpdate = 0
+    this.lastMove = performance.now()
     _activeInteractionCount++
 
-    const event = this.createEvent(e)
-    if (this.options.onStart) {
-      this.options.onStart(event)
+    if (!this.virtual) {
+      // Capture keeps events coming while the pointer is over an iframe.
+      for (const id of this.pointers.keys()) {
+        try {
+          this.element.setPointerCapture?.(id)
+        } catch {
+          // The pointer is synthetic or already gone. The document listeners still work.
+        }
+      }
     }
+
+    const event = this.createEvent(e)
+    this.handleStart(event)
+    this.options.onStart?.(event)
   }
 
   /**
    * Programmatically start an interaction from a PointerEvent. Registers the
-   * pointer, wires up the document-level move/up listeners, and forces the
-   * interaction to begin immediately — regardless of movement threshold or
-   * hold delay. Useful for triggering a drag from a non-pointerdown source
-   * (keyboard activation, custom "drag from here" button, etc.).
-   *
-   * The caller must pass an in-flight PointerEvent, typically captured from
-   * their own pointerdown handler.
+   * pointer and begins immediately, regardless of threshold or hold delay.
+   * Useful for starting a drag from another element, such as a toolbar button.
    */
   startFromEvent(e: PointerEvent): void {
     if (this.isActive || this.pointers.has(e.pointerId)) return
-    Pointrix.activeInstance.set(this.element, this)
-    this.handlePointerDown(e)
-    // handlePointerDown may or may not start depending on threshold/holdDelay.
-    // Force the start — programmatic callers want an immediately-active drag.
-    if (!this.isActive) this.start(e)
+    if (this.addPointer(e) && !this.isActive) this.start(e)
   }
 
-  private end(e: PointerEvent) {
-    this.isActive = false
-    dirtyInstances.delete(this)
-    if (_activeInteractionCount > 0) _activeInteractionCount--
+  /** Drive the interaction with keys, from a point such as the element's centre. */
+  protected startVirtual(x: number, y: number): boolean {
+    if (this.pointers.size > 0 || !this._enabled) return false
+    this.virtual = true
+    this.track(VIRTUAL_POINTER, x, y, performance.now())
+    Pointrix.activeInstance.set(this.element, this)
+    this.listenToDocument()
+    this.start(getSentinelEvent())
+    return this.isActive
+  }
 
-    // Clear active instance
-    if (Pointrix.activeInstance.get(this.element) === this) {
-      Pointrix.activeInstance.set(this.element, null)
+  protected moveVirtual(dx: number, dy: number): void {
+    const pointer = this.pointers.get(VIRTUAL_POINTER)
+    if (!pointer) return
+    pointer.current.x += dx
+    pointer.current.y += dy
+    this.update()
+  }
+
+  protected endVirtual(): void {
+    if (this.virtual) this.finish(getSentinelEvent(), false, false)
+  }
+
+  /** Ask for a frame even though no pointer moved, for example because the page scrolled. */
+  protected invalidate(): void {
+    if (!this.isActive) return
+    this.forced = true
+    dirtyInstances.add(this)
+    scheduleUpdate()
+  }
+
+  /** Apply movement that arrived since the last frame, so a quick release is not lost. */
+  protected flush(): void {
+    if (dirtyInstances.delete(this)) this.update()
+  }
+
+  private finish(e: PointerEvent, cancelled: boolean, revert: boolean): void {
+    const wasActive = this.isActive
+    if (!wasActive) {
+      this.release()
+      return
+    }
+    if (!cancelled) {
+      this.flush()
+      // A callback run by the flush may have cancelled or destroyed us.
+      if (!this.isActive) return
+      const idle = performance.now() - this.lastMove - 20
+      if (idle > 0) {
+        const decay = Math.exp(-idle / 50)
+        for (const p of this.pointersCache) {
+          p.velocity.x *= decay
+          p.velocity.y *= decay
+        }
+      }
     }
 
     const event = this.createEvent(e)
-    if (this.options.onEnd) {
-      this.options.onEnd(event)
-    }
+    event.cancelled = cancelled
+    this.isActive = false
+    _activeInteractionCount--
+    if (this.moved && !this.virtual && this.options.preventClick !== false) this.swallowClick()
+    // Subclasses and callbacks still get the last pointer, which `release` would clear.
+    const last = this.pointersCache
+    this.pointersCache = []
+    this.release()
+
+    this.handleEnd(event, revert)
+    if (cancelled) this.options.onCancel?.(event)
+    this.options.onEnd?.(event)
+    if (event.pointers === last) event.pointers = this.pointersCache
+    event.cancelled = false
   }
 
-  update() {
+  /** Forget all pointers and listeners without telling anyone. */
+  private release(): void {
+    this.clearHoldTimers()
+    this.listening?.abort()
+    this.listening = null
+    this.pointers.clear()
+    this.pointersCache.length = 0
+    this.forced = false
+    this.virtual = false
+    dirtyInstances.delete(this)
+    if (Pointrix.activeInstance.get(this.element) === this) Pointrix.activeInstance.delete(this.element)
+  }
+
+  private swallowClick(): void {
+    const controller = new AbortController()
+    this.element.ownerDocument.addEventListener(
+      'click',
+      (e) => {
+        if (!this.element.contains(e.target as Node)) return
+        e.preventDefault()
+        e.stopPropagation()
+        controller.abort()
+      },
+      { capture: true, signal: controller.signal },
+    )
+    setTimeout(() => controller.abort(), 50)
+  }
+
+  private clearHoldEvent(): void {
+    if (this.holdEventTimer) clearTimeout(this.holdEventTimer)
+    this.holdEventTimer = null
+  }
+
+  private clearHoldTimers(): void {
+    this.clearHoldEvent()
+    if (this.holdTimer) clearTimeout(this.holdTimer)
+    this.holdTimer = null
+  }
+
+  update(): void {
     if (!this.isActive || this.pointers.size === 0) return
 
     const now = performance.now()
     const dt = this.lastUpdate === 0 ? 16 : now - this.lastUpdate
     this.lastUpdate = now
 
-    // Frame-rate-independent exponential smoothing.
-    // Target time constant ~50ms: alpha = 1 - exp(-dt / 50).
-    // At 60fps (dt=16.7) → alpha ≈ 0.28; at 120fps (dt=8.3) → alpha ≈ 0.15.
-    // Keeps velocity response consistent across refresh rates.
+    // Exponential smoothing over ~50ms, independent of the display's refresh rate.
     const alpha = dt > 0 ? 1 - Math.exp(-dt / 50) : 0.3
+    let changed = this.forced
+    this.forced = false
 
-    let hasChanges = false
-
-    // for..of on Map.values() is reliable and avoids the callback overhead
-    // of forEach inside a hot path.
     for (const pointer of this.pointers.values()) {
       const dx = pointer.current.x - pointer.previous.x
       const dy = pointer.current.y - pointer.previous.y
+      pointer.delta.x = dx
+      pointer.delta.y = dy
 
       if (dx !== 0 || dy !== 0) {
-        hasChanges = true
-
-        pointer.delta.x = dx
-        pointer.delta.y = dy
+        changed = true
+        this.moved = true
         pointer.total.x = pointer.current.x - pointer.start.x
         pointer.total.y = pointer.current.y - pointer.start.y
-
         if (dt > 0) {
-          const vx = (dx / dt) * 1000
-          const vy = (dy / dt) * 1000
-          pointer.velocity.x = pointer.velocity.x * (1 - alpha) + vx * alpha
-          pointer.velocity.y = pointer.velocity.y * (1 - alpha) + vy * alpha
+          pointer.velocity.x += ((dx / dt) * 1000 - pointer.velocity.x) * alpha
+          pointer.velocity.y += ((dy / dt) * 1000 - pointer.velocity.y) * alpha
         }
-
         pointer.previous.x = pointer.current.x
         pointer.previous.y = pointer.current.y
       } else if (dt > 0) {
-        // No movement this frame: decay velocity so lift-off velocity reflects
-        // a brief pause instead of stale momentum from hundreds of ms ago.
         pointer.velocity.x *= 1 - alpha
         pointer.velocity.y *= 1 - alpha
       }
     }
 
-    if (hasChanges && this.options.onMove) {
-      // Populate the cached event (allocated once per instance) instead of
-      // creating a new object every frame.
-      this.options.onMove(this.populateEvent(getSentinelEvent()))
+    if (changed) {
+      const event = this.createEvent(getSentinelEvent())
+      this.handleMove(event)
+      this.options.onMove?.(event)
     }
-
-    // Frames are scheduled reactively from onPointerMove — the nano scheduler
-    // is not an animation loop. Subsystems that want per-frame work after
-    // lift-off (drag momentum, inertia modifier) manage their own RAF.
   }
 
-  // Cached InteractionEvent — reused across every frame for this instance.
-  private _cachedEvent: InteractionEvent = {
-    target: null as unknown as HTMLElement,
-    pointers: [],
-    isPrimary: true,
-    originalEvent: null as unknown as PointerEvent,
-  }
-
-  /** Mutate and return the cached InteractionEvent (avoids per-frame allocation). */
-  private populateEvent(originalEvent: PointerEvent): InteractionEvent {
+  /** Mutates and returns one event per instance, so a drag allocates nothing per frame. */
+  protected createEvent(originalEvent: PointerEvent): InteractionEvent {
     const evt = this._cachedEvent
     evt.target = this.element
     evt.pointers = this.pointersCache
     evt.isPrimary = originalEvent.isPrimary
     evt.originalEvent = originalEvent
+    evt.input = this.virtual ? 'keyboard' : 'pointer'
     return evt
   }
 
-  /** Alias retained for subclasses; matches original API. */
-  protected createEvent(originalEvent: PointerEvent): InteractionEvent {
-    return this.populateEvent(originalEvent)
-  }
+  destroy(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    if (this.isActive) {
+      this.isActive = false
+      _activeInteractionCount--
+    }
+    this.release()
 
-  destroy() {
-    this.clearHoldTimers()
-
-    // Unregister this instance
-    this.unregisterInstance()
-
-    // Only remove listeners if this is the last instance
-    const elementInstances = Pointrix.elementInstances.get(this.element)
-    if (!elementInstances || elementInstances.length === 0) {
-      const listener = Pointrix.elementListeners.get(this.element)
-      if (listener) {
-        this.element.removeEventListener('pointerdown', listener)
-        Pointrix.elementListeners.delete(this.element)
-      }
-
+    const instances = Pointrix.elementInstances.get(this.element)
+    if (!instances) return
+    const index = instances.indexOf(this)
+    if (index >= 0) instances.splice(index, 1)
+    if (instances.length === 0) {
+      Pointrix.elementInstances.delete(this.element)
+      Pointrix.elementListeners.get(this.element)?.abort()
+      Pointrix.elementListeners.delete(this.element)
       this.element.style.touchAction = ''
       this.element.style.userSelect = ''
       this.element.style.webkitUserSelect = ''
     }
-
-    // Clean up if active
-    if (this.pointers.size > 0) {
-      this.removeDocumentListeners()
-    }
-
-    dirtyInstances.delete(this)
-
-    this.pointers.clear()
-    this.pointersCache.length = 0
   }
 }
 

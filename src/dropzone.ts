@@ -1,6 +1,7 @@
 // Dropzone system for drag-and-drop interactions
 
 import type { DragEvent } from './drag'
+import { drops } from './drops'
 import { setDropzoneAttrs, setDropzoneActiveAttrs, clearDropzoneAttrs } from './aria'
 
 export interface DropEvent {
@@ -29,6 +30,8 @@ export interface DropzoneOptions {
   onDragLeave?: (event: DropEvent) => void
   onDragOver?: (event: DropEvent) => void
   onDrop?: (event: DropEvent) => void
+  /** Destroy the zone when this signal aborts. */
+  signal?: AbortSignal
 }
 
 interface Point {
@@ -78,10 +81,13 @@ export class Dropzone {
   constructor(element: HTMLElement, options: DropzoneOptions = {}) {
     this.element = element
     this.options = { overlap: 'pointer', aria: true, ...options }
+    drops.manager = DropzoneManager
     DropzoneManager.register(this)
     if (this.options.aria !== false) {
       setDropzoneAttrs(element)
     }
+    if (options.signal?.aborted) this.destroy()
+    else options.signal?.addEventListener('abort', () => this.destroy(), { once: true })
   }
 
   get isOver(): boolean {
@@ -316,16 +322,23 @@ class DropzoneManagerSingleton {
     }
   }
 
+  /** End a drag that was cancelled: zones are left and deactivated, nothing is dropped. */
+  onDragCancel(draggableEl: HTMLElement) {
+    this.finish(draggableEl)
+  }
+
   onDragEnd(draggableEl: HTMLElement, pointerPos: Point, dragEvent?: DragEvent, getDraggableRect?: () => DOMRect) {
+    this.finish(draggableEl, (zone) => {
+      const overlap = zone.checkOverlap(draggableEl, pointerPos, getDraggableRect?.())
+      zone.drop(draggableEl, overlap > 0 ? overlap : 1, dragEvent)
+    })
+  }
+
+  private finish(draggableEl: HTMLElement, drop?: (zone: Dropzone) => void) {
     for (const zone of this.zones) {
       if (!zone.isActive) continue
 
-      if (zone.isOver) {
-        const dragRect = getDraggableRect?.()
-        const overlap = zone.checkOverlap(draggableEl, pointerPos, dragRect)
-        zone.drop(draggableEl, overlap > 0 ? overlap : 1, dragEvent)
-      }
-
+      if (zone.isOver) drop?.(zone)
       zone.deactivate(draggableEl)
       zone.clearRect()
     }

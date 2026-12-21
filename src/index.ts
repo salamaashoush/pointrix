@@ -26,63 +26,30 @@ export * from './modifiers/index'
 export { setMessages, getMessages, announce } from './aria'
 export type { AriaMessages } from './aria'
 
-// Interactable factory that creates drag, resize, and gesture instances
-export interface InteractableOptions {
-  drag?: boolean | DragOptions
-  resize?: boolean | ResizeOptions
-  gesture?: boolean | GestureOptions
+import * as binders from './creators'
+import type { InteractableInstance, InteractableOptions } from './binding'
+export type { InteractableInstance, InteractableOptions } from './binding'
+
+export interface Interactable extends InteractableInstance {
+  /** Change options, or add and remove whole interactions. */
+  update(options: InteractableOptions): void
+  destroy(): void
 }
 
-import { DragOptions, Draggable } from './drag'
-import { ResizeOptions, Resizable } from './resize'
-import { GestureOptions, Gesturable } from './gesture'
-import { draggable } from './drag'
-import { resizable } from './resize'
-import { gesturable } from './gesture'
-
-export function interactable(element: HTMLElement | string, options: InteractableOptions = {}) {
+/** Drag, resize and gesture on one element. */
+export function interactable(element: HTMLElement | string, options: InteractableOptions = {}): Interactable {
   const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-
   if (!el) throw new Error(`Element not found: ${element}`)
-
-  let dragInstance: Draggable | null = null
-  let resizeInstance: Resizable | null = null
-  let gestureInstance: Gesturable | null = null
-
-  if (options.drag) {
-    const dragOptions = typeof options.drag === 'object' ? options.drag : {}
-    dragInstance = draggable(el, dragOptions)
-  }
-
-  if (options.resize) {
-    const resizeOptions = typeof options.resize === 'object' ? options.resize : {}
-    resizeInstance = resizable(el, resizeOptions)
-  }
-
-  if (options.gesture) {
-    const gestureOptions = typeof options.gesture === 'object' ? options.gesture : {}
-    gestureInstance = gesturable(el, gestureOptions)
-  }
-
-  return {
-    drag: dragInstance,
-    resize: resizeInstance,
-    gesture: gestureInstance,
-    destroy() {
-      dragInstance?.destroy()
-      resizeInstance?.destroy()
-      gestureInstance?.destroy()
-    },
-  }
+  const binding = binders.interactable(el, options)
+  return Object.assign(binding.instance, { update: binding.update, destroy: binding.destroy })
 }
 
 export function interactAll(selector: string, options: InteractableOptions = {}) {
-  const elements = document.querySelectorAll<HTMLElement>(selector)
-  const results = Array.from(elements).map((el) => interactable(el, options))
+  const instances = Array.from(document.querySelectorAll<HTMLElement>(selector), (el) => interactable(el, options))
   return {
-    instances: results,
+    instances,
     destroy() {
-      results.forEach((r) => r.destroy())
+      for (const instance of instances) instance.destroy()
     },
   }
 }

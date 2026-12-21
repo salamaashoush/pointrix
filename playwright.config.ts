@@ -8,12 +8,14 @@ const IS_BENCH = process.env.BENCH === '1'
 
 export default defineConfig({
   testDir: './e2e',
+  timeout: IS_BENCH ? 60_000 : 10_000,
+  expect: { timeout: 3_000 },
   fullyParallel: !IS_BENCH,
   forbidOnly: !!process.env.CI,
   // Benches: one worker, no retries — results must be deterministic.
   retries: IS_BENCH ? 0 : process.env.CI ? 2 : 0,
   workers: IS_BENCH ? 1 : process.env.CI ? 1 : undefined,
-  reporter: IS_BENCH ? 'list' : 'html',
+  reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: 'http://localhost:5173',
     trace: IS_BENCH ? 'off' : 'on-first-retry',
