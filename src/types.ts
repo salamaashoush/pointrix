@@ -60,67 +60,29 @@ export interface Modifier {
   onEnd?(context: ModifierContext): void
 }
 
-/**
- * Returns true if the user has requested reduced motion via OS settings.
- * Animations should be disabled or shortened when this returns true (WCAG 2.3.3).
- * Safe to call in SSR / non-browser contexts (returns false).
- *
- * The result is cached after the first call and kept in sync via a `change`
- * listener on the media query — `matchMedia()` is measurable when called per
- * drag-end / per sortable animation, but the value changes at most when the
- * user flips their OS setting.
- */
-let _rmCache: boolean | null = null
+let reduced: MediaQueryList | undefined
 
+/**
+ * True if the user asked for less motion in their system settings. Animations
+ * should then be skipped (WCAG 2.3.3). False where there is no browser.
+ */
 export function prefersReducedMotion(): boolean {
-  if (_rmCache !== null) return _rmCache
-  if (typeof window === 'undefined' || !window.matchMedia) {
-    _rmCache = false
-    return false
-  }
-  const mql = window.matchMedia('(prefers-reduced-motion: reduce)')
-  _rmCache = mql.matches
-  // Follow OS-setting flips. `addEventListener` is broadly supported; older
-  // WebKit needs `addListener`, but that's been fine since Safari 14.
-  const handler = (e: MediaQueryListEvent) => {
-    _rmCache = e.matches
-  }
-  if (typeof mql.addEventListener === 'function') {
-    mql.addEventListener('change', handler)
-  }
-  return _rmCache
+  if (typeof matchMedia !== 'function') return false
+  reduced ??= matchMedia('(prefers-reduced-motion: reduce)')
+  return reduced.matches
 }
 
-/**
- * Run a chain of modifiers against `context`, mutating it in place.
- * Returns the same context reference — callers can read `context.position`,
- * `context.velocity`, and `context.size` after the call.
- *
- * Zero per-frame allocation: every modifier writes directly to context.
- */
+/** Run modifiers against `context`, which each mutates in place. Returns the same context. */
 export function applyModifiers(modifiers: Modifier[], context: ModifierContext): ModifierContext {
-  for (let i = 0; i < modifiers.length; i++) {
-    modifiers[i].modify(context)
-  }
+  for (const modifier of modifiers) modifier.modify(context)
   return context
 }
 
-/**
- * Move an element to the position it was just given with a transition, then
- * restore whatever transition it had. `done` runs once, also when interrupted
- * by the returned function.
- */
-export function transitionTransform(el: HTMLElement, duration: number, done?: () => void): () => void {
-  const previous = el.style.transition
-  let finished = false
-  const finish = () => {
-    if (finished) return
-    finished = true
-    clearTimeout(timer)
-    el.style.transition = previous
-    done?.()
-  }
-  el.style.transition = `transform ${duration}ms cubic-bezier(0.25, 1, 0.5, 1)`
-  const timer = setTimeout(finish, duration + 20)
-  return finish
+/** Run one optional hook of every modifier. */
+export function runModifiers(
+  modifiers: Modifier[] | undefined,
+  hook: 'onStart' | 'onEnd',
+  context: ModifierContext,
+): void {
+  for (const modifier of modifiers ?? []) modifier[hook]?.(context)
 }

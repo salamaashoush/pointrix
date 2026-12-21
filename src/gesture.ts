@@ -1,5 +1,6 @@
 // Multi-touch gesture system for pinch/rotate/pan
 
+import { find, listen } from './dom'
 import { Pointrix } from './nano'
 import type { InteractionEvent, Point, PointrixOptions } from './nano'
 
@@ -31,44 +32,30 @@ const RAD_TO_DEG = 180 / Math.PI
 const WHEEL_IDLE = 120
 
 export class Gesturable extends Pointrix {
-  private gestureOptions: GestureOptions
-  private gestureActive = false
-  private startDistance = 0
-  private prevDistance = 0
-  private prevAngle = 0
-  private wheelTimer: ReturnType<typeof setTimeout> | null = null
-  private bound = new AbortController()
-  private gesture: GestureEvent = {
-    target: null as unknown as HTMLElement,
-    pointers: [],
-    isPrimary: false,
-    originalEvent: null as unknown as PointerEvent,
-    cancelled: false,
-    input: 'pointer',
-    scale: 1,
-    rotation: 0,
-    distance: 0,
-    angle: 0,
-    center: { x: 0, y: 0 },
-    deltaScale: 0,
-    deltaAngle: 0,
-  }
+  _gestures: GestureOptions
+  _gesturing = false
+  _startDistance = 0
+  _prevDistance = 0
+  _prevAngle = 0
+  _wheelTimer: ReturnType<typeof setTimeout> | undefined
+  _bound: AbortController
+  _g = { center: { x: 0, y: 0 } } as GestureEvent
 
   constructor(element: HTMLElement, options: GestureOptions = {}) {
     super(element, { ...options, threshold: 0 })
-    this.gestureOptions = { ...options }
-    this.minPointers = Math.max(2, options.minPointers ?? 2)
+    this._gestures = { ...options }
+    this._minPointers = Math.max(2, options.minPointers ?? 2)
     this.priority = 15
     // One finger stays free for a Draggable on the same element until a second arrives.
-    this.observer = true
-    element.addEventListener('wheel', this.onWheel, { passive: false, signal: this.bound.signal })
+    this._observer = true
+    this._bound = listen(element, { wheel: (e) => this._onWheel(e) }, { passive: false })
   }
 
   /** Read distance, angle and centre from the first two pointers. */
-  private measure(): boolean {
-    const [a, b] = this.pointersCache
+  _measure(): boolean {
+    const [a, b] = this._pointers
     if (!a || !b) return false
-    const g = this.gesture
+    const g = this._g
     const dx = b.current.x - a.current.x
     const dy = b.current.y - a.current.y
     g.distance = Math.hypot(dx, dy)
@@ -78,117 +65,109 @@ export class Gesturable extends Pointrix {
     return true
   }
 
-  private begin(e: InteractionEvent): void {
-    const g = this.gesture
-    this.gestureActive = true
-    g.target = this.element
-    g.pointers = e.pointers
-    g.originalEvent = e.originalEvent
-    g.cancelled = false
+  _begin(e: InteractionEvent): void {
+    const g = this._g
+    this._gesturing = true
+    Object.assign(g, e)
     g.scale = 1
     g.rotation = g.deltaScale = g.deltaAngle = 0
-    this.gestureOptions.onGestureStart?.(g)
+    this._gestures.onGestureStart?.(g)
   }
 
   /** Measure from where the fingers landed, so the first movement counts too. */
-  protected handleStart(): void {
-    if (!this.measure()) return
-    this.startDistance = this.prevDistance = this.gesture.distance
-    this.prevAngle = this.gesture.angle
+  _onStart(): void {
+    if (!this._measure()) return
+    this._startDistance = this._prevDistance = this._g.distance
+    this._prevAngle = this._g.angle
   }
 
-  protected handleMove(e: InteractionEvent): void {
-    if (!this.measure()) return
-    if (!this.gestureActive) {
+  _onMove(e: InteractionEvent): void {
+    if (!this._measure()) return
+    if (!this._gesturing) {
       // The next frame reports the change since the fingers landed. Doing it here
       // would overwrite the start event, which is the same object.
-      this.begin(e)
+      this._begin(e)
       return
     }
-    const g = this.gesture
-    g.pointers = e.pointers
-    g.originalEvent = e.originalEvent
-    const scale = this.startDistance > 0 ? g.distance / this.startDistance : 1
+    const g = this._g
+    Object.assign(g, e)
+    const scale = this._startDistance > 0 ? g.distance / this._startDistance : 1
     g.deltaScale = scale - g.scale
     g.scale = scale
     // The angle wraps at 180 degrees. Summing the steps lets a turn go on past it.
-    let turn = g.angle - this.prevAngle
+    let turn = g.angle - this._prevAngle
     if (turn > 180) turn -= 360
     else if (turn < -180) turn += 360
     g.deltaAngle = turn
     g.rotation += turn
-    this.prevAngle = g.angle
-    this.prevDistance = g.distance
-    this.gestureOptions.onGestureMove?.(g)
+    this._prevAngle = g.angle
+    this._prevDistance = g.distance
+    this._gestures.onGestureMove?.(g)
   }
 
-  protected handlePointerLoss(): void {
-    if (this.pointers.size < this.minPointers) this.endGesture(false)
-    else if (this.gestureActive && this.measure()) {
+  _onPointer(): void {
+    if (this._pointers.length < this._minPointers) this._endGesture(false)
+    else if (this._gesturing && this._measure()) {
       // Another pair of fingers now leads. Continue from here instead of jumping.
-      this.startDistance = this.gesture.scale > 0 ? this.gesture.distance / this.gesture.scale : this.gesture.distance
-      this.prevAngle = this.gesture.angle
+      this._startDistance = this._g.scale > 0 ? this._g.distance / this._g.scale : this._g.distance
+      this._prevAngle = this._g.angle
     }
   }
 
-  protected handleEnd(e: InteractionEvent): void {
-    this.endGesture(e.cancelled)
+  _onEnd(e: InteractionEvent): void {
+    this._endGesture(e.cancelled)
   }
 
-  private endGesture(cancelled: boolean): void {
-    if (this.wheelTimer) clearTimeout(this.wheelTimer)
-    this.wheelTimer = null
-    if (!this.gestureActive) return
-    this.gestureActive = false
-    const g = this.gesture
-    g.distance = this.prevDistance
+  _endGesture(cancelled: boolean): void {
+    clearTimeout(this._wheelTimer)
+    if (!this._gesturing) return
+    this._gesturing = false
+    const g = this._g
+    g.distance = this._prevDistance
     g.deltaScale = g.deltaAngle = 0
     g.cancelled = cancelled
-    this.gestureOptions.onGestureEnd?.(g)
+    this._gestures.onGestureEnd?.(g)
   }
 
-  private onWheel = (e: WheelEvent): void => {
-    if (!this.gestureOptions.trackpad || !e.ctrlKey || !this.enabled || this.isActive) return
+  _onWheel(e: WheelEvent): void {
+    if (!this._gestures.trackpad || !e.ctrlKey || !this.enabled || this._active) return
     e.preventDefault()
-    const g = this.gesture
+    const g = this._g
     const origin = this.getOrigin()
     g.center.x = e.clientX - origin.x
     g.center.y = e.clientY - origin.y
-    if (!this.gestureActive) {
+    if (!this._gesturing) {
       g.distance = g.angle = 0
-      this.begin(this.createEvent(e as unknown as PointerEvent))
+      this._begin(this._createEvent(e as unknown as PointerEvent))
     }
     // Lines and pages instead of pixels: a mouse wheel, which moves in larger steps.
     const pixels = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16
     const scale = g.scale * Math.exp(-Math.max(-50, Math.min(50, pixels)) / 100)
     g.deltaScale = scale - g.scale
     g.scale = scale
-    this.gestureOptions.onGestureMove?.(g)
-    if (this.wheelTimer) clearTimeout(this.wheelTimer)
-    this.wheelTimer = setTimeout(() => this.endGesture(false), WHEEL_IDLE)
+    this._gestures.onGestureMove?.(g)
+    clearTimeout(this._wheelTimer)
+    this._wheelTimer = setTimeout(() => this._endGesture(false), WHEEL_IDLE)
   }
 
   /** Update gesture options in place. Safe mid-gesture. */
   updateOptions(partial: Partial<GestureOptions>): void {
     super.updateOptions(partial)
-    this.options.threshold = 0
-    Object.assign(this.gestureOptions, partial)
-    if (partial.minPointers !== undefined) this.minPointers = Math.max(2, partial.minPointers)
+    this._options.threshold = 0
+    Object.assign(this._gestures, partial)
+    if (partial.minPointers !== undefined) this._minPointers = Math.max(2, partial.minPointers)
   }
 
   destroy(): void {
-    this.endGesture(true)
+    this._endGesture(true)
     super.destroy()
-    this.bound?.abort()
+    this._bound.abort()
   }
 }
 
+/** Recognise pinching and turning on an element, given itself or by selector. */
 export function gesturable(element: HTMLElement | string, options?: GestureOptions): Gesturable {
-  const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-
-  if (!el) throw new Error(`Element not found: ${element}`)
-
-  return new Gesturable(el, options)
+  return new Gesturable(find(element), options)
 }
 
 export default gesturable

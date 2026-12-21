@@ -26,6 +26,7 @@ export * from './modifiers/index'
 export { setMessages, getMessages, announce } from './aria'
 export type { AriaMessages } from './aria'
 
+import { find } from './dom'
 import * as binders from './creators'
 import type { InteractableInstance, InteractableOptions } from './binding'
 export type { InteractableInstance, InteractableOptions } from './binding'
@@ -38,9 +39,7 @@ export interface Interactable extends InteractableInstance {
 
 /** Drag, resize and gesture on one element. */
 export function interactable(element: HTMLElement | string, options: InteractableOptions = {}): Interactable {
-  const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-  if (!el) throw new Error(`Element not found: ${element}`)
-  const binding = binders.interactable(el, options)
+  const binding = binders.interactable(find(element), options)
   return Object.assign(binding.instance, { update: binding.update, destroy: binding.destroy })
 }
 

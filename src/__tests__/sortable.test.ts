@@ -530,7 +530,7 @@ describe('Sortable', () => {
     })
 
     it('throws on missing element', () => {
-      expect(() => sortable('#does-not-exist')).toThrow('Container not found')
+      expect(() => sortable('#does-not-exist')).toThrow('Element not found')
     })
   })
 })

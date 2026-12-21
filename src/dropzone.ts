@@ -1,8 +1,9 @@
 // Dropzone system for drag-and-drop interactions
 
 import type { DragEvent } from './drag'
+import { find } from './dom'
 import { drops } from './drops'
-import { setDropzoneAttrs, setDropzoneActiveAttrs, clearDropzoneAttrs } from './aria'
+import { setDropzoneAttrs, clearDropzoneAttrs } from './aria'
 
 export interface DropEvent {
   target: HTMLElement
@@ -156,7 +157,7 @@ export class Dropzone {
       this.element.classList.add(this.options.activeClass)
     }
     if (this.options.aria !== false) {
-      setDropzoneActiveAttrs(this.element, true)
+      setDropzoneAttrs(this.element, true)
     }
 
     this.options.onActivate?.(this.createEvent(draggableEl, 0))
@@ -175,7 +176,7 @@ export class Dropzone {
       this.element.classList.remove(this.options.activeClass)
     }
     if (this.options.aria !== false) {
-      setDropzoneActiveAttrs(this.element, false)
+      setDropzoneAttrs(this.element, false)
     }
 
     this.options.onDeactivate?.(this.createEvent(draggableEl, 0))
@@ -368,13 +369,9 @@ class DropzoneManagerSingleton {
 
 export const DropzoneManager = new DropzoneManagerSingleton()
 
-// Factory function
+/** Make an element a drop zone, given itself or by selector. */
 export function dropzone(element: HTMLElement | string, options?: DropzoneOptions): Dropzone {
-  const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-
-  if (!el) throw new Error(`Element not found: ${element}`)
-
-  return new Dropzone(el, options)
+  return new Dropzone(find(element), options)
 }
 
 export default dropzone

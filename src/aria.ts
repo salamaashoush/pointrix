@@ -37,111 +37,80 @@ export function getMessages(): Readonly<AriaMessages> {
   return messages
 }
 
-// ─── Live Region ────────────────────────────────────────────────────
+// ─── Hidden text ────────────────────────────────────────────────────
 
-let liveRegion: HTMLElement | null = null
-
-function ensureLiveRegion(): HTMLElement {
-  if (liveRegion && liveRegion.isConnected) return liveRegion
-
-  liveRegion = document.createElement('div')
-  liveRegion.setAttribute('aria-live', 'assertive')
-  liveRegion.setAttribute('aria-atomic', 'true')
-  liveRegion.setAttribute('role', 'status')
-  liveRegion.style.cssText =
+function hidden(attrs: Record<string, string>): HTMLElement {
+  const el = document.createElement('div')
+  set(el, attrs)
+  el.style.cssText =
     'position:fixed;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
-  document.body.appendChild(liveRegion)
-  return liveRegion
+  document.body.append(el)
+  return el
 }
 
-// Track the last announced message. Screen readers skip re-announcing when
-// textContent is set to an identical value; appending an invisible space
-// forces a mutation that still reads the same to the user.
-let lastAnnouncement = ''
+let liveRegion: HTMLElement | undefined
 
 export function announce(message: string): void {
-  const region = ensureLiveRegion()
-  // Avoid the prior requestAnimationFrame hop: screen readers pick up the
-  // change synchronously, and the 16ms delay was a guess against duplicate
-  // messages (handled below).
-  region.textContent = message === lastAnnouncement ? message + ' ' : message
-  lastAnnouncement = message
+  if (!liveRegion?.isConnected) {
+    liveRegion = hidden({ 'aria-live': 'assertive', 'aria-atomic': 'true', role: 'status' })
+  }
+  // Setting the same text again is no change, and would not be read out.
+  liveRegion.textContent = liveRegion.textContent === message ? message + ' ' : message
 }
 
-// ─── Instructions ───────────────────────────────────────────────────
-
-let instructionsEl: HTMLElement | null = null
-const INSTRUCTIONS_ID = 'pointrix-instructions'
+let instructions: HTMLElement | undefined
 
 export function ensureInstructions(): string {
-  if (instructionsEl && instructionsEl.isConnected) {
-    instructionsEl.textContent = messages.instructions
-    return INSTRUCTIONS_ID
-  }
-
-  instructionsEl = document.createElement('div')
-  instructionsEl.id = INSTRUCTIONS_ID
-  instructionsEl.style.cssText =
-    'position:fixed;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
-  instructionsEl.textContent = messages.instructions
-  document.body.appendChild(instructionsEl)
-  return INSTRUCTIONS_ID
+  if (!instructions?.isConnected) instructions = hidden({ id: 'pointrix-instructions' })
+  if (instructions.textContent !== messages.instructions) instructions.textContent = messages.instructions
+  return instructions.id
 }
 
-// ─── Draggable Attrs ────────────────────────────────────────────────
+// ─── Attributes ─────────────────────────────────────────────────────
+
+function set(el: HTMLElement, attrs: Record<string, unknown>): void {
+  for (const name in attrs) el.setAttribute(name, String(attrs[name]))
+}
+
+function clear(el: HTMLElement): void {
+  for (const name of ['roledescription', 'grabbed', 'describedby', 'posinset', 'setsize']) {
+    el.removeAttribute(`aria-${name}`)
+  }
+}
+
+function describe(el: HTMLElement, role: string, kind: string): void {
+  if (!el.hasAttribute('tabindex')) set(el, { tabindex: 0 })
+  if (!el.hasAttribute('role')) set(el, { role })
+  set(el, { 'aria-roledescription': kind, 'aria-describedby': ensureInstructions() })
+}
 
 export function setDraggableAttrs(el: HTMLElement): void {
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0')
-  if (!el.hasAttribute('role')) el.setAttribute('role', 'button')
-  el.setAttribute('aria-roledescription', 'draggable')
-  el.setAttribute('aria-describedby', ensureInstructions())
+  describe(el, 'button', 'draggable')
 }
 
 export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
-  el.setAttribute('aria-grabbed', String(grabbed))
+  set(el, { 'aria-grabbed': grabbed })
 }
 
-export function clearDraggableAttrs(el: HTMLElement): void {
-  el.removeAttribute('aria-roledescription')
-  el.removeAttribute('aria-grabbed')
-  el.removeAttribute('aria-describedby')
+export const clearDraggableAttrs = clear
+
+export function setSortableItemAttrs(el: HTMLElement, index: number, total: number, isNew = true): void {
+  if (isNew) describe(el, 'option', 'sortable')
+  set(el, { 'aria-posinset': index + 1, 'aria-setsize': total })
 }
 
-// ─── Sortable Attrs ─────────────────────────────────────────────────
-
-export function setSortableItemAttrs(el: HTMLElement, index: number, total: number): void {
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0')
-  if (!el.hasAttribute('role')) el.setAttribute('role', 'option')
-  el.setAttribute('aria-roledescription', 'sortable')
-  el.setAttribute('aria-describedby', ensureInstructions())
-  el.setAttribute('aria-posinset', String(index + 1))
-  el.setAttribute('aria-setsize', String(total))
-}
-
-export function clearSortableItemAttrs(el: HTMLElement): void {
-  el.removeAttribute('aria-roledescription')
-  el.removeAttribute('aria-grabbed')
-  el.removeAttribute('aria-describedby')
-  el.removeAttribute('aria-posinset')
-  el.removeAttribute('aria-setsize')
-}
+export const clearSortableItemAttrs = clear
 
 export function setSortableContainerAttrs(el: HTMLElement): void {
-  if (!el.hasAttribute('role')) el.setAttribute('role', 'listbox')
+  if (!el.hasAttribute('role')) set(el, { role: 'listbox' })
 }
 
 export function clearSortableContainerAttrs(el: HTMLElement): void {
   if (el.getAttribute('role') === 'listbox') el.removeAttribute('role')
 }
 
-// ─── Dropzone Attrs ─────────────────────────────────────────────────
-
-export function setDropzoneAttrs(el: HTMLElement): void {
-  el.setAttribute('aria-dropeffect', 'move')
-}
-
-export function setDropzoneActiveAttrs(el: HTMLElement, active: boolean): void {
-  el.setAttribute('aria-dropeffect', active ? 'move' : 'none')
+export function setDropzoneAttrs(el: HTMLElement, active = true): void {
+  set(el, { 'aria-dropeffect': active ? 'move' : 'none' })
 }
 
 export function clearDropzoneAttrs(el: HTMLElement): void {
