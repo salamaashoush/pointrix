@@ -362,7 +362,7 @@ export class Sortable extends Pointrix {
     this._settling?.()
   }
 
-  _onStart(): void {
+  _onStart(e: InteractionEvent): void {
     // Keys may have lifted an item already.
     this._drop(true)
     if (!this._active) return
@@ -399,6 +399,8 @@ export class Sortable extends Pointrix {
       delta: { x: 0, y: 0 },
       size: { width: width / scaleX, height: height / scaleY },
       scale: { x: scaleX, y: scaleY },
+      event: e,
+      again: () => this._invalidate(),
       onScroll: () => {
         this._space.follow()
         // What is under the pointer may have moved even if the item did not.
@@ -427,6 +429,7 @@ export class Sortable extends Pointrix {
     let x = this._axis === 'y' && !free ? 0 : moved.x
     let y = this._axis === 'x' && !free ? 0 : moved.y
     context.pointer = current
+    context.event = e
     if (modifiers?.length) {
       Object.assign(context.position, { x: this._origin.x + x, y: this._origin.y + y })
       Object.assign(context.velocity, velocity)

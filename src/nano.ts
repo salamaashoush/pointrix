@@ -172,6 +172,9 @@ interface Registration {
 }
 const registry = new WeakMap<HTMLElement, Registration>()
 
+/** What was made on an element. */
+export const instancesOf = (el: HTMLElement): readonly Pointrix[] => registry.get(el)?.instances ?? []
+
 /** Events an inner element already took, so nested interactables do not all move at once. */
 const claimed = new WeakSet<Event>()
 

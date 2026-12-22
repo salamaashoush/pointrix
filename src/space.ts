@@ -49,6 +49,31 @@ export function writePlacement(el: HTMLElement, p: Placement): void {
   el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)${p.rest}`
 }
 
+/**
+ * Read the position and the angle of an element. `out.rest` is what follows the angle in `transform`.
+ * `outer` says that some of the angle comes from the `rotate` property, which has to go once this is written.
+ */
+export function readAngle(el: HTMLElement, out: Placement): { angle: number; outer: boolean } {
+  readPlacement(el, out)
+  const own = /^ rotate\((\S+)deg\)(.*)/.exec(out.rest)
+  let angle = 0
+  if (own) {
+    angle = +own[1]
+    out.rest = own[2]
+  } else if (out.rest && globalThis.DOMMatrix) {
+    const m = new DOMMatrix(out.rest)
+    const mirrored = m.a * m.d < m.b * m.c
+    angle = (Math.atan2(mirrored ? -m.c : m.b, mirrored ? m.d : m.a) * 180) / Math.PI
+    const rest = new DOMMatrix().rotate(-angle).multiply(m)
+    const { a, b, c, d } = rest
+    out.rest = [a - 1, b, c, d - 1].some((n) => Math.abs(n) > 1e-5) ? ` ${rest}` : ''
+  }
+  const { rotate, scale } = getComputedStyle(el)
+  const outer = /^\S+deg$/.test(rotate) && !/ /.test(scale) ? parseFloat(rotate) : 0
+  if (outer && globalThis.DOMMatrix) Object.assign(out, turned(new DOMMatrix(`rotate(${outer}deg)`), out.x, out.y))
+  return { angle: angle + outer, outer: !!outer }
+}
+
 /** The centre stays put when an element turns or scales, unlike its corners. */
 function centre(el: HTMLElement): Point {
   const r = el.getBoundingClientRect()

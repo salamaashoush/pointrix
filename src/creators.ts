@@ -20,6 +20,12 @@ import { Viewport } from './viewport'
 import type { ViewportOptions } from './viewport'
 import { CanvasDrag } from './canvas'
 import type { CanvasDragOptions } from './canvas'
+import { Group } from './group'
+import type { GroupOptions } from './group'
+import { VirtualSortable } from './virtual'
+import type { VirtualSortableOptions } from './virtual'
+import { NativeDropzone } from './native'
+import type { NativeDropOptions } from './native'
 import { bind, bindInteractable } from './binding'
 import type { Binding, InteractableInstance, InteractableOptions } from './binding'
 
@@ -59,6 +65,21 @@ export function selectable(el: HTMLElement, options: SelectOptions): Binding<Sel
 
 export function viewport(el: HTMLElement, options: ViewportOptions): Binding<Viewport, ViewportOptions> {
   return bind((e, o: ViewportOptions) => new Viewport(e, o), el, options)
+}
+
+export function group(el: HTMLElement, options: GroupOptions): Binding<Group, GroupOptions> {
+  return bind((e, o: GroupOptions) => new Group(e, o), el, options)
+}
+
+export function virtualSortable(
+  el: HTMLElement,
+  options: VirtualSortableOptions,
+): Binding<VirtualSortable, VirtualSortableOptions> {
+  return bind((e, o: VirtualSortableOptions) => new VirtualSortable(e, o), el, options)
+}
+
+export function nativeDrop(el: HTMLElement, options: NativeDropOptions): Binding<NativeDropzone, NativeDropOptions> {
+  return bind((e, o: NativeDropOptions) => new NativeDropzone(e, o), el, options)
 }
 
 // Bindings cannot keep a type parameter, so what is dragged is known by its position alone.

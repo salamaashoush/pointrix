@@ -1,5 +1,7 @@
 // Canonical type definitions for pointrix
 
+import type { InteractionEvent } from './nano'
+
 export interface Point {
   x: number
   y: number
@@ -53,6 +55,10 @@ export interface ModifierContext {
   scale?: Point
   /** Call after scrolling, so the element follows in the same frame. */
   onScroll?: () => void
+  /** Run all modifiers again in the next frame, though the pointer rests. Not there while resizing. */
+  again?: () => void
+  /** What is going on, such as which keys are down. */
+  event?: InteractionEvent
   /** In `onEnd`: the element goes back to where it started. */
   reverted?: boolean
 }

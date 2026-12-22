@@ -28,7 +28,15 @@ describe('editor tools', () => {
   it('are in every binding', async () => {
     const svelte = await import('../svelte')
     const react = await import('../react')
-    for (const name of ['Rotatable', 'Selectable', 'Viewport', 'CanvasDrag']) {
+    for (const name of [
+      'Rotatable',
+      'Selectable',
+      'Viewport',
+      'CanvasDrag',
+      'Group',
+      'VirtualSortable',
+      'NativeDrop',
+    ]) {
       expect(react).toHaveProperty(`use${name}`)
       expect(vue).toHaveProperty(`use${name}`)
       expect(solid).toHaveProperty(`create${name}`)

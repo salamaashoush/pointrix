@@ -295,6 +295,7 @@ export class Resizable extends Pointrix {
       startPosition: { x, y },
       startSize: size,
       scale: { x: scaleX, y: scaleY },
+      event: e,
       onScroll: () => {
         this._space.follow()
         this._flush()
@@ -329,6 +330,7 @@ export class Resizable extends Pointrix {
     const { total, current, velocity } = e.pointers[0]
     const origin = this.getOrigin()
     this._decide(e)
+    this._context.event = e
     this._pull(total, velocity, { x: current.x + origin.x, y: current.y + origin.y })
     this._resize.onResizeMove?.(this._toResizeEvent(e))
   }
@@ -460,6 +462,7 @@ export class Resizable extends Pointrix {
     const { _place: place, _size: size } = this
     const c = this._fillContext({ x: 0, y: 0 }, { x: 0, y: 0 }, null)
     c.reverted = revert
+    c.event = e
     runModifiers(modifiers, 'onEnd', c)
     if (revert) {
       Object.assign(size, this._startSize)
@@ -535,6 +538,11 @@ export class Resizable extends Pointrix {
     if (Number.isNaN(this._size.width)) {
       const { width, height } = getComputedStyle(this._element)
       this._size = { width: parseFloat(width) || 0, height: parseFloat(height) || 0 }
+    } else if (!this._edges && !this._resize.render) {
+      // Someone else may have resized it since.
+      const { width, height } = this._element.style
+      if (width.endsWith('px')) this._size.width = parseFloat(width)
+      if (height.endsWith('px')) this._size.height = parseFloat(height)
     }
     return { ...this._size }
   }

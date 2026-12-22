@@ -117,6 +117,7 @@ export class Draggable extends Pointrix {
     velocity: { x: 0, y: 0 },
     delta: { x: 0, y: 0 },
     size: { width: 0, height: 0 },
+    again: () => this._invalidate(),
     onScroll: () => {
       this._space.follow()
       // What is under the pointer may have moved even if the element did not.
@@ -303,6 +304,7 @@ export class Draggable extends Pointrix {
     this._setCursor('grabbing')
     if (!render && !overlay) el.style.willChange = 'transform'
     this._bounds = this._findBounds()
+    this._context.event = e
 
     this._startModifiers()
     onDragStart?.(this._toDragEvent(e, 0, 0))
@@ -335,6 +337,7 @@ export class Draggable extends Pointrix {
         const { x, y } = this.getOrigin()
         pointer = { x: current.x + x, y: current.y + y }
       }
+      this._context.event = e
       const { position } = applyModifiers(modifiers, this._fillContext(velocity, delta.x, delta.y, pointer))
       place.x = position.x
       place.y = position.y
@@ -382,6 +385,7 @@ export class Draggable extends Pointrix {
     if (modifiers?.length) {
       const c = this._fillContext(v, x - from.x, y - from.y, null)
       c.reverted = revert
+      c.event = e
       runModifiers(modifiers, 'onEnd', c)
       if (!cancelled) {
         const { position } = c

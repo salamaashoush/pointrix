@@ -5,7 +5,7 @@ import { clamp, find, inHandle, keyAction, listen, stop } from './dom'
 import type { Keys } from './dom'
 import { Pointrix } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
-import { originOf, readPlacement, sizeOf, steady, toScreen, turned, turnOf, writePlacement } from './space'
+import { originOf, readAngle, readPlacement, sizeOf, steady, toScreen, turned, turnOf, writePlacement } from './space'
 import type { Placement } from './space'
 import type { Point } from './types'
 
@@ -49,6 +49,7 @@ export interface RotateOptions extends PointrixOptions {
 }
 
 const DEGREES = 180 / Math.PI
+const WRITTEN = /^translate3d\([^)]*\) rotate\(/
 const round = (n: number) => +n.toFixed(3)
 
 /**
@@ -123,28 +124,9 @@ export class Rotatable extends Pointrix {
   /** Split the `transform` into the position, the angle and what is left. */
   _read(): void {
     if (this._rotate.render) return
-    const el = this._element
-    const place = readPlacement(el, this._place)
-    const own = /^ rotate\((\S+)deg\)(.*)/.exec(place.rest)
-    let angle = 0
-    if (own) {
-      angle = +own[1]
-      place.rest = own[2]
-    } else if (place.rest && globalThis.DOMMatrix) {
-      const m = new DOMMatrix(place.rest)
-      const mirrored = m.a * m.d < m.b * m.c
-      angle = Math.atan2(mirrored ? -m.c : m.b, mirrored ? m.d : m.a) * DEGREES
-      const rest = new DOMMatrix().rotate(-angle).multiply(m)
-      const { a, b, c, d } = rest
-      place.rest = [a - 1, b, c, d - 1].some((n) => Math.abs(n) > 1e-5) ? ` ${rest}` : ''
-    }
-    // One given with the property becomes a part of ours.
-    const { rotate, scale } = getComputedStyle(el)
-    const outer = /^\S+deg$/.test(rotate) && !/ /.test(scale) ? parseFloat(rotate) : 0
-    if (outer && globalThis.DOMMatrix)
-      Object.assign(place, turned(new DOMMatrix(`rotate(${outer}deg)`), place.x, place.y))
-    this._outer = !!outer
-    this._angle = angle + outer
+    const { angle, outer } = readAngle(this._element, this._place)
+    this._outer = outer
+    this._angle = angle
   }
 
   _onStart(e: InteractionEvent): void {
@@ -287,7 +269,8 @@ export class Rotatable extends Pointrix {
   }
 
   getAngle(): number {
-    if (this._angle === undefined) this._read()
+    // Someone else may have turned it since.
+    if (this._angle === undefined || (!this._active && WRITTEN.test(this._element.style.transform))) this._read()
     return (this._angle ??= 0)
   }
 

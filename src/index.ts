@@ -36,6 +36,18 @@ export type { SelectOptions } from './select'
 export { canvasDrag, CanvasDrag } from './canvas'
 export type { Camera, CanvasDragEvent, CanvasDragOptions } from './canvas'
 
+export { group, Group } from './group'
+export type { GroupEvent, GroupItem, GroupOptions } from './group'
+
+export { virtualSortable, VirtualSortable } from './virtual'
+export type { VirtualSortableOptions, VirtualSortEvent } from './virtual'
+
+export { nativeDrag, nativeDrop, NativeDropzone } from './native'
+export type { NativeDragOptions, NativeDrop, NativeDropOptions } from './native'
+
+export { gamepad } from './gamepad'
+export type { GamepadOptions } from './gamepad'
+
 export { swipeOf } from './swipe'
 export type { Swipe } from './swipe'
 

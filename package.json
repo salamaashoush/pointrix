@@ -198,6 +198,46 @@
         "default": "./dist/pointrix-canvas.cjs"
       }
     },
+    "./group": {
+      "import": {
+        "types": "./dist/pointrix-group.d.mts",
+        "default": "./dist/pointrix-group.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-group.d.cts",
+        "default": "./dist/pointrix-group.cjs"
+      }
+    },
+    "./virtual": {
+      "import": {
+        "types": "./dist/pointrix-virtual.d.mts",
+        "default": "./dist/pointrix-virtual.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-virtual.d.cts",
+        "default": "./dist/pointrix-virtual.cjs"
+      }
+    },
+    "./native": {
+      "import": {
+        "types": "./dist/pointrix-native.d.mts",
+        "default": "./dist/pointrix-native.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-native.d.cts",
+        "default": "./dist/pointrix-native.cjs"
+      }
+    },
+    "./gamepad": {
+      "import": {
+        "types": "./dist/pointrix-gamepad.d.mts",
+        "default": "./dist/pointrix-gamepad.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-gamepad.d.cts",
+        "default": "./dist/pointrix-gamepad.cjs"
+      }
+    },
     "./modifiers": {
       "import": {
         "types": "./dist/pointrix-modifiers.d.mts",

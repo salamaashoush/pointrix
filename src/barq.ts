@@ -27,6 +27,9 @@ export const createRotatable = /* @__PURE__ */ adapt(binders.rotatable)
 export const createSelectable = /* @__PURE__ */ adapt(binders.selectable)
 export const createViewport = /* @__PURE__ */ adapt(binders.viewport)
 export const createCanvasDrag = /* @__PURE__ */ adapt(binders.canvasDrag)
+export const createGroup = /* @__PURE__ */ adapt(binders.group)
+export const createVirtualSortable = /* @__PURE__ */ adapt(binders.virtualSortable)
+export const createNativeDrop = /* @__PURE__ */ adapt(binders.nativeDrop)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const createInteractable = /* @__PURE__ */ adapt(binders.interactable)
 
@@ -57,4 +60,10 @@ export type {
   View,
   CanvasDragOptions,
   CanvasDragEvent,
+  GroupOptions,
+  GroupEvent,
+  VirtualSortableOptions,
+  VirtualSortEvent,
+  NativeDropOptions,
+  NativeDrop,
 } from './index'
