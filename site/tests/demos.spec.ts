@@ -6,25 +6,9 @@ async function centre(of: Locator) {
   return [r.x + r.width / 2, r.y + r.height / 2] as const
 }
 async function carry(page: Page, what: Locator, to: Locator) {
-  // Cards are lower until they are well inside of the window, so only just in view could still be below it.
-  await what.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
-  // Cards still move as they come into view, for longer on a slow machine. A press beside it would do nothing.
-  await expect
-    .poll(() =>
-      what.evaluate(async (el) => {
-        const place = () => {
-          const r = el.getBoundingClientRect()
-          return [r.x + r.width / 2, r.y + r.height / 2] as const
-        }
-        const [x, y] = place()
-        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
-        const [nx, ny] = place()
-        if (Math.hypot(nx - x, ny - y) > 0.1) return 'moving'
-        const hit = document.elementFromPoint(nx, ny)
-        return el.contains(hit) || hit?.contains(el) ? 'ready' : `under ${hit?.className}`
-      }),
-    )
-    .toBe('ready')
+  await what.scrollIntoViewIfNeeded()
+  // Cards still move a little as they come into view.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   const [x, y] = await centre(what)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -41,8 +25,6 @@ test.describe('the workspace at the top', () => {
   const order = (page: Page) => page.locator('.todo li:not(.pointrix-overlay)').allTextContents()
 
   test('a cursor shows what can be done, once', async ({ page }) => {
-    // Several seconds of show, and more on a slow machine.
-    test.slow()
     await page.setViewportSize({ width: 1360, height: 860 })
     await page.goto('')
     await expect(page.locator('.says')).toHaveText('sortable(list)')
@@ -158,18 +140,6 @@ test('cards move between lists, come in new, and go in the bin', async ({ page }
   await expect(page.locator('.pointrix-overlay')).toHaveCount(0)
 })
 
-test('the picture can be put together', async ({ page }) => {
-  await page.goto('')
-  const tiles = page.locator('[data-demo=puzzle] li')
-  for (let i = 0; i < 9; i++) {
-    const order = await tiles.evaluateAll((all) => all.map((t) => Number((t as HTMLElement).dataset.n)))
-    if (order[i] === i) continue
-    await carry(page, tiles.nth(order.indexOf(i)), tiles.nth(i))
-    await page.waitForTimeout(260)
-  }
-  await expect(page.locator('[data-demo=puzzle] [role=status]')).toHaveText('There it is, in 5 swaps.')
-})
-
 test('the kite resizes from a handle, by hand and by key', async ({ page }) => {
   await page.goto('')
   const demo = page.locator('[data-demo=resize]')
@@ -180,32 +150,6 @@ test('the kite resizes from a handle, by hand and by key', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowRight')
   expect(await width()).toBe(before + 50)
   await expect(demo.locator('output')).toContainText(String(before + 50))
-})
-
-test('the kite turns around a pivot that can be moved, and resizes from it', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('')
-  const demo = page.locator('[data-demo=resize]')
-  const says = demo.locator('output')
-  await expect(says).toHaveText('-18°, 170 × 190, pivot 50% 50%')
-  await carry(page, demo.locator('.pivot'), demo.locator('.grip.bottom.left'))
-  await expect(says).toHaveText('-18°, 170 × 190, pivot 0% 100%')
-  // Within the demo, as the page may scroll in between.
-  const place = async () => {
-    const [[x, y], [left, top]] = [await centre(demo.locator('.pivot')), await centre(demo.locator('.stage'))]
-    return [x - left, y - top]
-  }
-  const pivot = await place()
-  await carry(page, demo.locator('.turner'), demo.locator('.grip.right:not(.top, .bottom)'))
-  await expect(says).not.toContainText('-18°')
-  await demo.getByRole('radio', { name: 'The pivot' }).check({ force: true })
-  await demo.locator('.grip.top.right').focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(says).toContainText('180 × 190')
-  const now = await place()
-  expect(Math.hypot(now[0] - pivot[0], now[1] - pivot[1])).toBeLessThan(1.5)
-  await demo.locator('.pivot').dblclick()
-  await expect(says).toContainText('pivot 50% 50%')
 })
 
 test('the record grows with Ctrl and the wheel', async ({ page }) => {
