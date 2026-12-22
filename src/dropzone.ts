@@ -24,6 +24,8 @@ export interface DropEvent {
   reject(): void
 }
 
+export type Direction = 'up' | 'down' | 'left' | 'right'
+
 /** What an `overlap` function can go by. All of it in the same coordinates. */
 export interface Overlap {
   pointer: Point
@@ -31,6 +33,8 @@ export interface Overlap {
   draggable: Box
   /** The visible part of the zone. */
   zone: Box
+  /** Where the pointer is going. It stays when the pointer rests, and is null until it has moved a little. */
+  direction: Direction | null
   draggableElement: HTMLElement
   zoneElement: HTMLElement
 }
@@ -76,6 +80,8 @@ interface Point {
 
 const centre = (b: Box): Point => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })
 const near = (distance: number) => 1 / (1 + distance)
+/** Less than this is a hand that trembles, and no change of direction. */
+const TREMBLE = 4
 
 /** An `overlap` that always picks the zone whose centre is nearest, even when none is touched. */
 export function closestCenter({ draggable, zone }: Overlap): number {
@@ -92,9 +98,41 @@ export function closestCorners({ draggable: a, zone: b }: Overlap): number {
   return near(sum / 4)
 }
 
+/** An `overlap` that always picks the zone whose centre is nearest to the pointer, wherever the element is held. */
+export function pointerDistance({ pointer, zone }: Overlap): number {
+  const { x, y } = centre(zone)
+  return near(Math.hypot(pointer.x - x, pointer.y - y))
+}
+
+/**
+ * An `overlap` that picks the smallest zone under the pointer. When there is none, it picks the one nearest to the
+ * pointer that the element touches.
+ */
+export function pointerFirst({ pointer: { x, y }, draggable, zone }: Overlap): number {
+  // Always more than what a zone gets that is only touched.
+  if (rectContainsPoint(zone, { x, y })) return 1 + near(zone.width * zone.height)
+  if (!computeOverlapRatio(draggable, zone)) return 0
+  return near(Math.hypot(Math.max(zone.left - x, 0, x - zone.right), Math.max(zone.top - y, 0, y - zone.bottom)))
+}
+
+/**
+ * An `overlap` that picks the nearest zone in the direction of the drag, and none that the centre of the element has
+ * passed. Until there is a direction it is `pointerFirst`.
+ */
+export function directionBiased(overlap: Overlap): number {
+  const { direction, draggable, zone } = overlap
+  if (!direction) return pointerFirst(overlap)
+  const { x, y } = centre(draggable)
+  const ahead = {
+    up: zone.top <= y,
+    down: zone.bottom >= y,
+    left: zone.left <= x,
+    right: zone.right >= x,
+  }[direction]
+  return ahead ? closestCenter(overlap) : 0
+}
+
 function rectContainsPoint(rect: Box, point: Point): boolean {
-  // Clipped away altogether, or not displayed.
-  if (!rect.width && !rect.height) return false
   return point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
 }
 
@@ -178,9 +216,16 @@ export class Dropzone {
    * (during drag). Accepts an optional pre-measured draggable rect to avoid
    * duplicate getBoundingClientRect calls when multiple zones need it.
    */
-  checkOverlap(draggableEl: HTMLElement, pointerPos: Point, draggableRect?: Box): number {
+  checkOverlap(
+    draggableEl: HTMLElement,
+    pointerPos: Point,
+    draggableRect?: Box,
+    direction: Direction | null = null,
+  ): number {
     if (!this._cachedRect) this.refreshRect()
     const dropRect = this._cachedRect!
+    // Not displayed, or clipped away. A function would take it for a place in the corner of the page.
+    if (!dropRect.width && !dropRect.height) return 0
     const mode = this._options.overlap ?? 'pointer'
 
     if (mode === 'pointer') {
@@ -196,6 +241,7 @@ export class Dropzone {
         pointer: pointerPos,
         draggable: dragRect,
         zone: dropRect,
+        direction,
         draggableElement: draggableEl,
         zoneElement: this.element,
       })
@@ -315,6 +361,8 @@ export class Dropzone {
 }
 
 export interface DragInfo {
+  /** Where the pointer was pressed, so that even a single quick move has a direction. */
+  start?: Point
   data?: unknown
   /** Say aloud which zone it is over (default true). */
   aria?: boolean
@@ -327,6 +375,9 @@ interface Drag extends DragInfo {
   zone: Dropzone | null
   score: number
   refused: Set<Dropzone>
+  direction: Direction | null
+  /** Where the pointer was when the direction was last told. */
+  from: Point | undefined
   /** From the element's window to the one zones are measured in. */
   map: ((b: Box) => Box) | undefined
 }
@@ -375,7 +426,15 @@ class DropzoneManagerSingleton {
   }
 
   onDragStart(draggableEl: HTMLElement, info: DragInfo = {}) {
-    this._drags.set(draggableEl, { ...info, zone: null, score: 0, refused: new Set(), map: toTop(draggableEl) })
+    this._drags.set(draggableEl, {
+      ...info,
+      zone: null,
+      score: 0,
+      refused: new Set(),
+      direction: null,
+      from: undefined,
+      map: toTop(draggableEl),
+    })
     const seen = new Map<Element, Box | undefined>()
     for (const zone of this._zones) this._activate(zone, draggableEl, seen)
     // Start listening only once per session, even with nested drags
@@ -424,10 +483,19 @@ class DropzoneManagerSingleton {
     }
     const drag = this._drags.get(draggableEl)
     if (!drag) return
-    if (drag.map) {
-      const { x, y } = pointerPos
+    const mapped = ({ x, y }: Point): Point => {
+      if (!drag.map) return { x, y }
       const { left, top } = drag.map({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 })
-      pointerPos = { x: left, y: top }
+      return { x: left, y: top }
+    }
+    pointerPos = mapped(pointerPos)
+
+    const { x, y } = pointerPos
+    const from = (drag.from ??= drag.start ? mapped(drag.start) : { x, y })
+    const [dx, dy] = [x - from.x, y - from.y]
+    if (Math.hypot(dx, dy) >= TREMBLE) {
+      drag.direction = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
+      drag.from = { x, y }
     }
 
     // Measured at most once a frame, and only if a zone goes by it.
@@ -442,7 +510,7 @@ class DropzoneManagerSingleton {
           rect = getDraggableRect()
           rect = drag.map?.(rect) ?? rect
         }
-        score = zone.checkOverlap(draggableEl, pointerPos, rect)
+        score = zone.checkOverlap(draggableEl, pointerPos, rect, drag.direction)
       })
       if (!score) drag.refused.delete(zone)
       else if (!drag.refused.has(zone) && (!best || zone._beats(best, score, bestScore))) {

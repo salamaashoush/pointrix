@@ -40,7 +40,7 @@ const cases = [
   ],
   ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.7 * KB],
   ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.8 * KB],
-  ['everything', `export * from './dist/pointrix.mjs'`, 46 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 47 * KB],
 ]
 
 let failed = false

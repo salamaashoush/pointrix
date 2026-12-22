@@ -412,7 +412,12 @@ export class Sortable extends Pointrix {
     runModifiers(modifiers, 'onStart', this._context)
     this._overZone = false
     if (droppable)
-      drops.manager?.onDragStart(item, { data: data?.(item), aria: this._aria, onMoved: () => this._invalidate() })
+      drops.manager?.onDragStart(item, {
+        data: data?.(item),
+        aria: this._aria,
+        start: e.pointers[0].start,
+        onMoved: () => this._invalidate(),
+      })
   }
 
   _onMove(e: InteractionEvent): void {

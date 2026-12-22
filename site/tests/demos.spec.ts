@@ -336,3 +336,30 @@ test.describe('building blocks', () => {
     expect(await angle(0)).toBeUndefined()
   })
 })
+
+test('each rule for zones picks its own', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('docs/dropzone/')
+  const demo = page.locator('[data-demo=zones]')
+  await demo.scrollIntoViewIfNeeded()
+  const cube = demo.locator('.cube')
+  const on = () => demo.locator('i').evaluateAll((all) => all.findIndex((el) => el.classList.contains('on')))
+  const [x, y] = await centre(cube)
+  const drag = async (rule: string, dx: number) => {
+    await demo.getByRole('button', { name: rule }).click()
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y, { steps: 6 })
+    const found = expect.poll(on)
+    return found
+  }
+  // Right of the first zone and going away from it, only one of the two rules looks ahead.
+  await (await drag('pointerFirst', 6)).toBe(-1)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await (await drag('directionBiased', 12)).toBeGreaterThan(0)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await (await drag('closestCenter', 6)).toBeGreaterThan(-1)
+  await page.mouse.up()
+})

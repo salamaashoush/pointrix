@@ -12,8 +12,17 @@ export type { Edge, ResizeOptions, ResizeEvent } from './resize'
 export { gesturable, Gesturable } from './gesture'
 export type { GestureOptions, GestureEvent } from './gesture'
 
-export { closestCenter, closestCorners, dropzone, Dropzone, DropzoneManager } from './dropzone'
-export type { DropzoneOptions, DropEvent, Overlap } from './dropzone'
+export {
+  closestCenter,
+  closestCorners,
+  directionBiased,
+  pointerDistance,
+  pointerFirst,
+  dropzone,
+  Dropzone,
+  DropzoneManager,
+} from './dropzone'
+export type { Direction, DropzoneOptions, DropEvent, Overlap } from './dropzone'
 
 export { sortable, Sortable } from './sortable'
 export type { SortableOptions, SortEvent, SortStartEvent, SortTransferEvent } from './sortable'

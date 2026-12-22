@@ -310,7 +310,8 @@ export class Draggable extends Pointrix {
     this._startModifiers()
     onDragStart?.(this._toDragEvent(e, 0, 0))
     const onMoved = () => this._invalidate()
-    if (droppable && this._active) drops.manager?.onDragStart(el, { data, aria: said, onMoved })
+    if (droppable && this._active)
+      drops.manager?.onDragStart(el, { data, aria: said, onMoved, start: this._onScreen(e.pointers[0].start) })
     if (this._active) this._guest = into?.(el, data)
   }
 
