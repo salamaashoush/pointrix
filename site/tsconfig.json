@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "types": ["node", "vite/client"],
+    "paths": { "pointrix": ["../src/index.ts"] }
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["dist", "docs"]
+}

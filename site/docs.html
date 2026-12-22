@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}} · pointrix</title>
+    <meta name="description" content="{{description}}" />
+    <link rel="canonical" href="{{url}}" />
+    <meta property="og:title" content="{{title}} · pointrix" />
+    <meta property="og:description" content="{{description}}" />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="docs">
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <button class="find" type="button" id="find">Search <kbd>/</kbd></button>
+      <nav aria-label="Site">
+        <a href="/docs/getting-started/">Docs</a>
+        <a href="https://github.com/salamaashoush/pointrix">GitHub</a>
+      </nav>
+    </header>
+    <div class="columns">
+      <details class="menu" id="menu">
+        <summary>All pages</summary>
+        <nav aria-label="Docs">{{nav}}</nav>
+      </details>
+      <main id="content">
+        <!-- if unreleased -->
+        <p class="note">
+          These docs are for 2.0, which is not on npm yet. <code>npm install pointrix</code> still gives you %VERSION%.
+        </p>
+        <!-- end -->
+        {{content}}
+        <nav class="steps" aria-label="Next pages">{{steps}}</nav>
+        <p class="edit"><a href="{{edit}}">Edit this page</a></p>
+      </main>
+      <aside class="toc">
+        <h2>On this page</h2>
+        <ul>
+          {{toc}}
+        </ul>
+      </aside>
+    </div>
+    <script type="module" src="/src/docs.ts"></script>
+  </body>
+</html>

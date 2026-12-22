@@ -14,8 +14,17 @@ bun run test           # vitest, jsdom
 bun run test:e2e       # Playwright: Chromium, Firefox, WebKit and two phones. Needs a build first.
 bun run bench:browser  # Playwright benchmark against interact.js, SortableJS and dnd-kit
 bun run size           # build, then the gzip budget of each import
+bun run site           # the website, see below
 bun run typecheck && bun run lint && bun run format:check
 ```
+
+## Website
+
+- `docs/*.md` is the reference, read on GitHub and turned into pages by `site/build/docs.ts`. `<!-- demo: name -->` puts a demo from `site/src/demos.ts` there.
+- `bun run site` serves it, `bun run site:build && bun run site:test` checks every page, link and demo. `pages.yml` publishes `main`.
+- The site imports the library from `src`, so it always shows the code beside it.
+- A new option goes into the table of its page in `docs/`. Sizes and benchmark figures stand in `README.md`, `docs/performance.md` and `site/index.html`.
+- The notes that 2.0 is not on npm leave the site by themselves once `package.json` says 2. The one in `README.md` does not.
 
 ## Layout
 

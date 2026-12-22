@@ -1,0 +1,296 @@
+// The live demos, used by the front page and the docs alike.
+import {
+  draggable,
+  dropzone,
+  gesturable,
+  overlay,
+  resizable,
+  restrict,
+  snapGrid,
+  snapTargets,
+  sortable,
+} from 'pointrix'
+import type { DragOptions, Draggable, Modifier } from 'pointrix'
+import { copyButton, paint } from './code'
+
+const html = (root: HTMLElement, source: string) => {
+  root.innerHTML = source
+  return <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!
+}
+let ids = 0
+
+function drag(root: HTMLElement): void {
+  const id = `drag-${ids++}`
+  const radio = (name: string, label: string, options: Array<[value: string, text: string]>) =>
+    `<fieldset><legend>${label}</legend><div class="choices">${options
+      .map(
+        ([value, text], i) =>
+          `<label><input type="radio" name="${id}-${name}" data-key="${name}" value="${value}"${i ? '' : ' checked'}><span>${text}</span></label>`,
+      )
+      .join('')}</div></fieldset>`
+  const $ = html(
+    root,
+    `<div class="play">
+      <div class="stage"><div class="cube">Drag me</div></div>
+      <form class="options" aria-label="Options">
+        ${radio('axis', 'Axis', [
+          ['xy', 'Both'],
+          ['x', 'Across'],
+          ['y', 'Up and down'],
+          ['auto', 'First one moved'],
+        ])}
+        ${radio('snap', 'Snap', [
+          ['', 'None'],
+          ['grid', 'Grid'],
+          ['corners', 'Corners'],
+        ])}
+        <fieldset><legend>Also</legend><div class="choices">
+          <label><input type="checkbox" data-key="momentum" checked><span>Momentum</span></label>
+          <label><input type="checkbox" data-key="bounds" checked><span>Stay inside</span></label>
+          <label><input type="checkbox" data-key="overlay"><span>Overlay</span></label>
+        </div></fieldset>
+      </form>
+      <div class="live"><button type="button" class="copy">Copy</button><pre tabindex="0"></pre></div>
+    </div>`,
+  )
+  const stage = $('.stage')
+  const cube = $('.cube')
+  const pre = $('pre')
+  let block: Draggable | undefined
+  let code = ''
+
+  const update = () => {
+    const at = block?.getPosition()
+    block?.destroy()
+    const read = (key: string) => {
+      const on = root.querySelector<HTMLInputElement>(`[data-key="${key}"]:checked`)
+      return on?.type === 'checkbox' ? 'on' : (on?.value ?? '')
+    }
+    const [axis, snap] = [read('axis') as NonNullable<DragOptions['axis']>, read('snap')]
+    const options: DragOptions = { keyboard: { step: 20 } }
+    const lines: string[] = []
+    const imports = [`import { draggable } from 'pointrix/drag'`]
+    if (axis !== 'xy') {
+      options.axis = axis
+      lines.push(`axis: '${axis}',`)
+    }
+    if (read('bounds')) {
+      options.bounds = 'parent'
+      lines.push(`bounds: 'parent',`)
+    }
+    if (read('momentum')) {
+      options.momentum = true
+      lines.push('momentum: true,')
+    }
+    const modifiers: Modifier[] = []
+    if (snap === 'grid') {
+      modifiers.push(snapGrid({ x: 40, y: 40 }))
+      imports.push(`import { snapGrid } from 'pointrix/modifiers'`)
+      lines.push('modifiers: [snapGrid({ x: 40, y: 40 })],')
+    } else if (snap === 'corners') {
+      const right = stage.clientWidth - cube.offsetWidth - cube.offsetLeft
+      const bottom = stage.clientHeight - cube.offsetHeight - cube.offsetTop
+      const [left, top] = [-cube.offsetLeft, -cube.offsetTop]
+      const targets = [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: left, y: bottom },
+        { x: right, y: bottom },
+      ]
+      modifiers.push(snapTargets({ targets, range: 90 }))
+      imports.push(`import { snapTargets } from 'pointrix/modifiers'`)
+      lines.push('modifiers: [snapTargets({ targets: corners, range: 90 })],')
+    }
+    if (modifiers.length) options.modifiers = modifiers
+    if (read('overlay')) {
+      options.overlay = overlay()
+      options.dragClass = 'ghost'
+      imports.push(`import { overlay } from 'pointrix/overlay'`)
+      lines.push(`overlay: overlay(),`, `dragClass: 'ghost',`)
+    }
+    stage.dataset.snap = snap
+    block = draggable(cube, options)
+    if (at) block.setPosition(at.x, at.y)
+    code = `${imports.join('\n')}\n\ndraggable('#block'${lines.length ? `, {\n${lines.map((l) => `  ${l}`).join('\n')}\n}` : ''})\n`
+    paint(pre, code)
+  }
+  $('form').addEventListener('change', update)
+  copyButton($('.copy'), () => code)
+  new ResizeObserver(() => {
+    block?.setPosition(0, 0)
+    update()
+  }).observe(stage)
+}
+
+function board(root: HTMLElement): void {
+  const lists: Array<[string, string[]]> = [
+    ['To do', ['Water the plants', 'Fix the kitchen tap', 'Book the ferry']],
+    ['Doing', ['Paint the fence']],
+    ['Done', ['Call the bike shop', 'Return the ladder']],
+  ]
+  const card = (text: string) => `<li class="card">${text}</li>`
+  const $ = html(
+    root,
+    `<div class="board">
+      ${lists
+        .map(
+          ([title, cards], i) =>
+            `<section><p class="title">${title} <span class="count"></span></p><ul aria-label="${title}" data-list="${i}">${cards.map(card).join('')}</ul></section>`,
+        )
+        .join('')}
+      <div class="tools">
+        <div class="card new" aria-label="New card">New card</div>
+        <div class="bin" role="img" aria-label="Bin"><svg viewBox="0 0 64 72" aria-hidden="true"><g class="flap"><path d="M6 14h52v8H6z"/><path d="M24 6h16v8H24z"/></g><path d="M10 28h44l-4 40H14z"/></svg></div>
+      </div>
+    </div>`,
+  )
+  const count = () => {
+    for (const section of root.querySelectorAll('section'))
+      section.querySelector('.count')!.textContent = String(
+        section.querySelectorAll('ul > .card:not(.pointrix-overlay)').length,
+      )
+  }
+  const lifted = overlay({ className: 'lifted' })
+  for (const list of root.querySelectorAll('ul')) {
+    sortable(list, {
+      group: `board-${ids}`,
+      droppable: true,
+      overlay: lifted,
+      dragClass: 'ghost',
+      onSortEnd: count,
+      onAdd: ({ item, source }) => {
+        if (!source) return
+        item.classList.remove('new')
+        item.removeAttribute('aria-label')
+        item.textContent = 'Something new'
+      },
+    })
+  }
+  draggable($('.new'), { group: `board-${ids++}`, overlay: lifted, dragClass: 'ghost' })
+  dropzone($('.bin'), {
+    hoverClass: 'open',
+    onDrop: ({ draggable: item }) => {
+      item.remove()
+      count()
+    },
+  })
+  count()
+}
+
+function resize(root: HTMLElement): void {
+  const sides = ['top', 'right', 'bottom', 'left'] as const
+  const grips = ['top left', 'top right', 'bottom right', 'bottom left', ...sides]
+  const $ = html(
+    root,
+    `<div class="turning"><div class="stage"><div class="sheet">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0 100 38 50 100 0 38z" fill="var(--yellow)"/><path d="M50 0 100 38H50z" fill="var(--red)"/><path d="M50 100 0 38h50z" fill="var(--pink)"/></svg>
+      ${grips.map((g) => `<span class="grip ${g}" aria-label="${g[0].toUpperCase()}${g.slice(1)}"></span>`).join('')}
+    </div></div>
+    <p class="dial"><label for="turn-${ids}">Turn</label><input id="turn-${ids}" type="range" min="-180" max="180" value="-18"><output></output></p></div>`,
+  )
+  ids++
+  const sheet = $('.sheet')
+  const turn = $<HTMLInputElement>('input')
+  const say = () => {
+    $('output').textContent = `${turn.value}°, ${sheet.offsetWidth} × ${sheet.offsetHeight}`
+  }
+  const rotate = () => {
+    sheet.style.rotate = `${turn.value}deg`
+    say()
+  }
+  turn.addEventListener('input', rotate)
+  rotate()
+  resizable(sheet, {
+    edges: { top: '.top', right: '.right', bottom: '.bottom', left: '.left' },
+    minWidth: 70,
+    minHeight: 70,
+    maxWidth: 360,
+    maxHeight: 340,
+    onResizeMove: say,
+    onResizeEnd: say,
+  })
+}
+
+const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><path fill="#7cc7ff" d="M0 0h300v300H0z"/><circle cx="222" cy="72" r="38" fill="#ffcb1f"/><path fill="#fff" d="M34 78a20 20 0 0 1 32-16 26 26 0 0 1 48 8 17 17 0 0 1 2 34H50a24 24 0 0 1-16-26z"/><path fill="#1f8f6a" d="M0 190q70-70 150-18t150-22v150H0z"/><path fill="#2340ff" d="M0 236h300v64H0z"/><path fill="#1427b8" d="M0 268h300v32H0z"/><path fill="#ff4b2b" d="M62 132 104 96l42 36z"/><path fill="#fff" d="M70 132h68v52H70z"/><path fill="#111" d="M94 152h20v32H94z"/><path fill="#fff" d="M212 142v80h-52z"/><path fill="#ffb3cf" d="M220 154v68h40z"/><path fill="#111" d="M150 230h122l-20 28h-84z"/></svg>`
+
+function puzzle(root: HTMLElement): void {
+  const mixed = [4, 0, 8, 3, 7, 5, 2, 1, 6]
+  const $ = html(
+    root,
+    `<div class="puzzle"><ol aria-label="Picture tiles" style="--scene: url(&quot;data:image/svg+xml,${encodeURIComponent(SCENE).replace(/'/g, '%27')}&quot;)">${mixed
+      .map(
+        (n) =>
+          `<li data-n="${n}" aria-label="Tile ${n + 1}" style="background-position:${(n % 3) * 50}% ${Math.floor(n / 3) * 50}%"></li>`,
+      )
+      .join('')}</ol><p role="status">Five swaps are enough.</p></div>`,
+  )
+  let swaps = 0
+  sortable($('ol'), {
+    axis: 'xy',
+    swap: true,
+    onSortEnd: ({ items, oldIndex, newIndex }) => {
+      if (oldIndex === newIndex) return
+      swaps++
+      const done = items.every((el, i) => el.dataset.n === String(i))
+      root.firstElementChild!.classList.toggle('done', done)
+      $('[role=status]').textContent = done
+        ? `There it is, in ${swaps} swaps.`
+        : `${swaps} ${swaps === 1 ? 'swap' : 'swaps'} so far.`
+    },
+  })
+}
+
+function gesture(root: HTMLElement): void {
+  const $ = html(
+    root,
+    `<div class="deck"><div class="record" role="img" aria-label="A record"><div class="disc"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" fill="var(--disc)"/><g fill="none" stroke="var(--groove)" stroke-width="1.500"><circle cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="76"/><circle cx="100" cy="100" r="64"/><circle cx="100" cy="100" r="52"/></g><path d="M100 100 60 12a96 96 0 0 1 34-9z" fill="var(--groove)"/><circle cx="100" cy="100" r="36" fill="var(--red)"/><path d="M100 64a36 36 0 0 1 36 36h-36z" fill="var(--yellow)"/><circle cx="100" cy="100" r="6" fill="var(--stage)"/></svg></div></div><output>1.00×, 0°</output></div>`,
+  )
+  const disc = $('.disc')
+  let scale = 1
+  let angle = 0
+  const show = () => {
+    disc.style.transform = `rotate(${angle}deg) scale(${scale})`
+    $('output').textContent = `${scale.toFixed(2)}×, ${Math.round(angle)}°`
+  }
+  gesturable($('.record'), {
+    trackpad: true,
+    // One finger still scrolls the page.
+    touchAction: 'pan-y',
+    onGestureMove: (e) => {
+      const before = e.scale - e.deltaScale
+      scale = Math.max(0.5, Math.min(1.6, scale * (before > 0 ? e.scale / before : 1)))
+      angle += e.deltaAngle
+      show()
+    },
+  })
+}
+
+function swipe(root: HTMLElement): void {
+  const rows = ['Milk', 'Bread', 'Apples', 'Coffee']
+  html(
+    root,
+    `<ul class="rows" aria-label="Shopping">${rows.map((r) => `<li><div class="row">${r}</div></li>`).join('')}</ul>`,
+  )
+  sortable(root.querySelector('ul')!, { modifiers: [restrict({ bounds: 'parent' })] })
+  for (const row of root.querySelectorAll<HTMLElement>('.row')) {
+    const it = draggable(row, {
+      startAxis: 'x',
+      axis: 'x',
+      // The list has the keys, and a finger may scroll.
+      aria: false,
+      touchAction: 'pan-y',
+      onDragEnd: ({ totalX, cancelled }) => {
+        if (!cancelled && Math.abs(totalX) > 90) row.classList.toggle('done')
+        const { x } = it.getPosition()
+        it.setPosition(0, 0)
+        row.animate({ translate: [`${x}px 0`, '0 0'] }, { duration: 220, easing: 'ease-out' })
+      },
+    })
+  }
+}
+
+const DEMOS: Record<string, (root: HTMLElement) => void> = { drag, board, resize, puzzle, gesture, swipe }
+
+export function mountDemos(): void {
+  for (const root of document.querySelectorAll<HTMLElement>('[data-demo]')) DEMOS[root.dataset.demo!](root)
+}
