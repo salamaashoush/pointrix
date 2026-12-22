@@ -11,7 +11,7 @@ const cases = [
   ['sortable-core', `export { sortable } from './dist/pointrix-sortable-core.mjs'`, 12.1 * KB],
   ['rotate', `export { rotatable } from './dist/pointrix-rotate.mjs'`, 7.8 * KB],
   ['viewport', `export { viewport } from './dist/pointrix-viewport.mjs'`, 6 * KB],
-  ['select', `export { selectable } from './dist/pointrix-select.mjs'`, 4.5 * KB],
+  ['select', `export { selectable } from './dist/pointrix-select.mjs'`, 4.6 * KB],
   ['group', `export { group } from './dist/pointrix-group.mjs'`, 16.5 * KB],
   ['virtual', `export { virtualSortable } from './dist/pointrix-virtual.mjs'`, 10 * KB],
   ['native', `export { nativeDrop } from './dist/pointrix-native.mjs'`, 2.1 * KB],

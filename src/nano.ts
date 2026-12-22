@@ -501,12 +501,14 @@ export class Pointrix {
     if (!tapped) return
 
     const { onTap, onDoubleTap, doubleTapDelay = 300 } = this._options
-    onTap?.(event)
     const doubled = e.timeStamp - this._lastTap < doubleTapDelay && this._lastTapTarget === e.target
+    // The event is used again by whatever the first callback starts.
+    const second = doubled && { ...event }
+    onTap?.(event)
     this._lastTap = e.timeStamp
     // A third tap starts over.
     this._lastTapTarget = doubled ? null : e.target
-    if (doubled) onDoubleTap?.(event)
+    if (second && !this._destroyed) onDoubleTap?.(second)
   }
 
   /** Leave the pointer to the next interaction further out, such as the list a row sits in. */

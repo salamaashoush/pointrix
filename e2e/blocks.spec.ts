@@ -573,3 +573,17 @@ test.describe('alignment lines', () => {
     await page.mouse.up()
   })
 })
+
+test('a double tap is not cancelled by what the tap before it did', async ({ page }) => {
+  await page.evaluate(() => {
+    const it = pointrix.pointrix(box(100, 100), {
+      onTap() {
+        it.grab()
+        it.cancel()
+      },
+      onDoubleTap: (e: any) => window.log.push(e.cancelled, e.input),
+    })
+  })
+  await page.mouse.dblclick(150, 150)
+  expect(await log(page)).toEqual([false, 'pointer'])
+})
