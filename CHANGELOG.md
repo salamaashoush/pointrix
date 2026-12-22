@@ -2,6 +2,8 @@
 
 ## 2.0.0
 
+The core is rewritten, and there are new parts for editors, long lists, files and drawn things. Most code for 1.x runs without changes. [Upgrading from 1.x](https://salamaashoush.github.io/pointrix/docs/upgrading/) has the exceptions.
+
 ### Fixed
 
 - A cancelled drag no longer drops: `pointercancel` used to fire `onDrop` and reorder lists.
@@ -39,6 +41,7 @@
 - `aspectRatio` can be a function, so Shift can keep the proportions. Events have `shiftKey`, `altKey`, `ctrlKey` and `metaKey`, and pressing one updates the interaction at once.
 - `group` moves, resizes and turns several elements as one. With a `selection` it makes one box of all that is chosen, for grids, lines and limits alike.
 - `parent` of `selectable`, for groups that stay, also in one another: a double click goes in, Escape out.
+- Items of a `selectable`, and what is drawn, can be chosen and moved with the keyboard.
 - A group keeps its angle with `angle`, and its frame stays close around it.
 - `snapGrid` works for resizing.
 - `virtualSortable` sorts lists that keep only the rows in view in the page.
@@ -52,7 +55,6 @@
 - `Sortable`: grids (`axis: 'xy'`), right-to-left rows, items of different sizes, auto-scroll, `updateDOM`, `onSortCancel`, `cancel()`, drop animation, automatic refresh.
 - Bindings for barq, Solid and Svelte, and `v-dropzone` and `v-interactable` for Vue.
 - `onDragSettle`, `x`, `y`, `cancelled` and `input` on events, `preventClick`, `signal`, `trackpad` pinch, `Interactable.update()`.
-
 - One drop zone gets a drag, by `priority`, nesting and order. `overlap` functions with `closestCenter`, `closestCorners`, `pointerDistance`, `pointerFirst` and `directionBiased`, `DropEvent.reject()`, `data`, zones in iframes, and announcements for zones.
 - `pointrix/overlay`: drag a copy in the top layer, with your own element and drop animation.
 - `Sortable`: `droppable`, `accept`, `swap`, `modifiers`, `overlay`, `easing`, `data` and `onSortStart`. A `Draggable` with `into: lists('name')`, from `pointrix/lists`, can be dropped into lists.
@@ -81,7 +83,6 @@
 - `onSort` reports `items` and `order` as they are after the move, as `onSortEnd` does. They used to be the ones from before it.
 - `inertia` gets the velocity in the pixels of the element's parent, and none along a locked axis.
 - The type declarations no longer list internal members.
-
 - `holdDelay` requires a hold. Moving early used to start the drag at once.
 - Only the main mouse button starts an interaction. Pass `mouseButtons: 0` for any.
 - `momentum.friction` defaults to 0.13 instead of 0.95, which took minutes to stop.

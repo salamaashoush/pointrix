@@ -86,6 +86,7 @@ interface ResizeEvent extends InteractionEvent {
   deltaWidth: number
   deltaHeight: number
   edges: { top: boolean; right: boolean; bottom: boolean; left: boolean }
+  flipped: { x: boolean; y: boolean } // Pulled over to the other side, with `invert`
 }
 ```
 

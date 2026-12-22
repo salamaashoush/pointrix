@@ -12,6 +12,8 @@ Most code runs without changes. These are the places to look at, the likely ones
 - Only the main mouse button starts a drag. For any button pass `mouseButtons: 0`.
 - `holdDelay` now needs a hold. Moving early used to start the drag at once, and now leaves the gesture to the browser.
 - Text fields inside a draggable no longer start a drag.
+- The context menu stays closed while something is dragged.
+- `autoScroll` also scrolls what is under the pointer, not only what the element is in.
 - Escape puts the element back, and so does the browser when it takes the pointer over.
 - `momentum.friction` is 0.13 by default instead of 0.95, which took minutes to stop.
 - `event.originalEvent` is the real pointer event during a move. It used to be empty.
@@ -21,6 +23,11 @@ Most code runs without changes. These are the places to look at, the likely ones
 - Of nested or overlapping zones only one gets the drop. All of them used to. If an outer zone must hear of a drop, call its code from the inner one.
 - What a scroller hides of a zone can no longer be dropped on.
 - A cancelled drag no longer drops.
+
+## Several elements
+
+- `interactAll` also picks up elements that are added later.
+- Of two nested draggables only the inner one moves.
 
 ## Sorting
 

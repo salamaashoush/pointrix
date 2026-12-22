@@ -109,7 +109,7 @@ import { lists } from 'pointrix/lists'
 import { sortable } from 'pointrix/sortable'
 
 draggable('.tool', { into: lists('canvas'), data: { type: 'button' } })
-sortable('#canvas', { group: 'canvas', onAdd: ({ item, data }) => item.classList.add(data.type) })
+sortable('#canvas', { group: 'canvas', onAdd: ({ item, data }) => item.classList.add((data as Tool).type) })
 ```
 
 ## Grids and swapping

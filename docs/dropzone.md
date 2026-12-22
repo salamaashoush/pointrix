@@ -12,7 +12,7 @@ import { dropzone } from 'pointrix/dropzone'
 draggable('.file', { droppable: true, data: { type: 'file' } })
 
 dropzone('#bin', {
-  accept: (element, data) => data.type === 'file',
+  accept: '.file',
   hoverClass: 'open',
   onDrop: (e) => e.draggable.remove(),
 })
@@ -49,7 +49,7 @@ An `overlap` function compares zones by a score, so give all of them the same on
 ```ts
 import { closestCenter, dropzone } from 'pointrix/dropzone'
 
-for (const slot of document.querySelectorAll('.slot')) dropzone(slot, { overlap: closestCenter })
+for (const slot of document.querySelectorAll<HTMLElement>('.slot')) dropzone(slot, { overlap: closestCenter })
 ```
 
 <!-- demo: zones -->

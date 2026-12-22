@@ -155,9 +155,3 @@ const moves = align('left')([
 ## Drawn things
 
 With `scene`, the items are objects that are drawn on a canvas or with WebGL. See [a scene](canvas.md#a-scene).
-
-## Dragging the items themselves
-
-A frame lies over its items. To let people press them, give it `pointer-events: none` and its handles `pointer-events: auto`, turn `drag` off, and move the items [together](selectable.md#move-resize-and-turn-them), with `onDragMove: () => frame.refresh()`.
-
-Positions are read once at the start, so a move costs no layout.

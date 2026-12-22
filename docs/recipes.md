@@ -35,7 +35,7 @@ The same makes drawers, switches and carousels.
 ```ts
 import { along } from 'pointrix/modifiers'
 
-const bead = document.querySelector('.bead')
+const bead = document.querySelector<HTMLElement>('.bead')
 
 draggable(bead, {
   modifiers: [
@@ -85,7 +85,7 @@ A `rotatable` with a smallest and a largest angle:
 ```ts
 import { rotatable } from 'pointrix/rotate'
 
-const dial = document.querySelector('.dial')
+const dial = document.querySelector<HTMLElement>('.dial')
 
 rotatable(dial, {
   handle: dial,
@@ -139,6 +139,14 @@ import { gamepad } from 'pointrix/gamepad'
 
 const stop = gamepad({ speed: 700 })
 ```
+
+| Option         | Type         | Default  | Description                                         |
+| -------------- | ------------ | -------- | --------------------------------------------------- |
+| `speed`        | `number`     | `700`    | Pixels a second with the stick all the way out      |
+| `deadzone`     | `number`     | `0.2`    | How far the stick has to move to count, from 0 to 1 |
+| `grabButton`   | `number`     | `0`      | Picks up and drops. 0 is the lower button.          |
+| `cancelButton` | `number`     | `1`      | Puts back. 1 is the button on the right.            |
+| `within`       | `ParentNode` | the page | Where the focus can go while nothing is held        |
 
 It asks for the state of the controller only while one is connected.
 

@@ -39,14 +39,20 @@ Every function takes an element or a selector, then options, and returns an inst
 | [`pointrix/drag`](draggable.md)                                         | Move an element, with bounds, grids and momentum     |
 | [`pointrix/dropzone`](dropzone.md)                                      | Drop it somewhere that knows what it got             |
 | [`pointrix/sortable`](sortable.md)                                      | Reorder lists and grids, and move items between them |
+| [`pointrix/lists`](sortable.md#from-a-palette)                          | Drop draggables into lists                           |
+| [`pointrix/virtual`](virtual.md)                                        | Sort lists of thousands of rows                      |
+| [`pointrix/native`](native.md)                                          | Take files, and drag to other windows                |
 | [`pointrix/resize`](resizable.md)                                       | Resize from any side, at any angle                   |
 | [`pointrix/gesture`](gesturable.md)                                     | Pinch and turn with two fingers or a trackpad        |
 | [`pointrix/rotate`](rotatable.md)                                       | Turn an element by a handle                          |
 | [`pointrix/select`](selectable.md)                                      | Choose several things with a box                     |
+| [`pointrix/group`](group.md)                                            | Move, resize and turn several as one                 |
+| [`pointrix/arrange`](group.md#line-up-and-spread-out)                   | Line things up and spread them out                   |
 | [`pointrix/viewport`](viewport.md)                                      | Pan and zoom                                         |
 | [`pointrix/canvas`](canvas.md)                                          | Drag what is drawn on a canvas or with WebGL         |
 | [`pointrix/overlay`](overlay.md)                                        | Drag a copy that nothing clips                       |
 | [`pointrix/modifiers`](modifiers.md)                                    | Snap, restrict, scroll and more, each on its own     |
+| [`pointrix/gamepad`](recipes.md#a-game-controller)                      | Use all of it with a game controller                 |
 | [`pointrix/react`, `/vue`, `/svelte`, `/solid`, `/barq`](frameworks.md) | The same, at home in your framework                  |
 
 You can also import everything from `pointrix`. Bundlers leave out what you do not use, so it costs the same.
@@ -103,12 +109,13 @@ widget.destroy()
 
 Every callback gets one event. Besides what each interaction adds, it has:
 
-| Property        | Description                                                                |
-| --------------- | -------------------------------------------------------------------------- |
-| `target`        | The element                                                                |
-| `pointers`      | One entry for each finger, with `start`, `current`, `total` and `velocity` |
-| `originalEvent` | The latest real pointer event, with its `shiftKey` and `pointerType`       |
-| `input`         | `'pointer'`, or `'keyboard'` when keys or your own code drive it           |
-| `cancelled`     | True on the last event of an interaction that was called off               |
+| Property                                   | Description                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `target`                                   | The element                                                                  |
+| `pointers`                                 | One entry for each finger, with `start`, `current`, `total` and `velocity`   |
+| `originalEvent`                            | The latest real pointer event                                                |
+| `shiftKey`, `altKey`, `ctrlKey`, `metaKey` | Whether the key is held. Pressing one updates a running interaction at once. |
+| `input`                                    | `'pointer'`, or `'keyboard'` when keys or your own code drive it             |
+| `cancelled`                                | True on the last event of an interaction that was called off                 |
 
 Events are reused from frame to frame, so that dragging makes no garbage. Copy what you want to keep.
