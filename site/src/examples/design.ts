@@ -5,14 +5,14 @@ import {
   group,
   guides,
   overlay,
-  resizable,
-  rotatable,
   selectable,
   sortable,
+  straight,
   together,
   viewport,
+  when,
 } from 'pointrix'
-import type { Draggable, Resizable, Rotatable } from 'pointrix'
+import type { Draggable } from 'pointrix'
 import { drawGuides } from './lines'
 
 interface Shape {
@@ -26,14 +26,14 @@ interface Shape {
   color: string
   /** Width and height keep their proportions. */
   locked?: boolean
+  /** What it turns around, as shares of the size. Null for the centre. */
+  pivot?: { x: number; y: number } | null
   text?: string
 }
 interface Live {
   shape: Shape
   el: HTMLElement
   drag: Draggable
-  size: Resizable
-  turn: Rotatable
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -68,29 +68,44 @@ const selection = selectable(stage, {
 })
 const chosen = () => selection.selected.map((el) => live.find((l) => l.el === el)!)
 
-/** Moving and resizing align to the same shapes: all that stay where they are. */
+/** What is seen of a shape. A round one that is turned does not reach into its corners. */
+function boxOf(el: Element) {
+  const r = el.getBoundingClientRect()
+  const shape = live.find((l) => l.el === el)?.shape
+  if (shape?.kind !== 'oval') return r
+  const a = (shape.angle * Math.PI) / 180
+  const width = Math.hypot(shape.width * Math.cos(a), shape.height * Math.sin(a)) * view.view.scale
+  const height = Math.hypot(shape.width * Math.sin(a), shape.height * Math.cos(a)) * view.view.scale
+  return { left: r.x + (r.width - width) / 2, top: r.y + (r.height - height) / 2, width, height }
+}
+
+/** Moving and resizing align to the same shapes: all that stay where they are. Ctrl or Cmd turns it off. */
 const align = () =>
-  guides({
-    targets: () => live.filter((l) => !l.el.classList.contains('selected')).map((l) => l.el),
-    along: () => selection.selected,
-    gaps: true,
-    onChange: drawGuides($('#lines')),
-  })
+  when(
+    (e) => !e.ctrlKey && !e.metaKey,
+    guides({
+      box: boxOf,
+      targets: () => live.filter((l) => !l.el.classList.contains('selected')).map((l) => l.el),
+      along: () => selection.selected,
+      gaps: true,
+      onChange: drawGuides($('#lines')),
+    }),
+  )
 
 function add(shape: Shape): Live {
+  // Always there, so that undoing takes them back too.
+  shape.locked ??= false
+  shape.pivot ??= null
   const el = document.createElement('div')
   el.className = `shape ${shape.kind}`
   el.ariaLabel = NAMES[shape.kind]
   board.append(el)
-  const read = () => {
-    Object.assign(shape, item.drag.getPosition(), item.size.getSize(), { angle: item.turn.getAngle() })
-    showFields()
-  }
   const item: Live = {
     shape,
     el,
     drag: draggable(el, {
       modifiers: [
+        when((e) => e.shiftKey, straight()),
         align(),
         together(() =>
           chosen()
@@ -98,27 +113,12 @@ function add(shape: Shape): Live {
             .map((l) => l.drag),
         ),
       ],
-      onDragMove() {
-        read()
-        around.refresh()
+      onDragMove({ x, y }) {
+        Object.assign(shape, { x, y })
+        showFields()
+        putFrame()
       },
       onDragEnd: save,
-    }),
-    size: resizable(el, {
-      edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
-      minWidth: 8,
-      minHeight: 8,
-      aspectRatio: (e) => (e.shiftKey || shape.locked) && 'preserve',
-      fromPivot: (e) => e.altKey || 'across',
-      modifiers: [align()],
-      onResizeMove: read,
-      onResizeEnd: save,
-    }),
-    turn: rotatable(el, {
-      handle: '.knob',
-      snap: (e) => (e.shiftKey ? 15 : undefined),
-      onRotateMove: read,
-      onRotateEnd: save,
     }),
   }
   if (shape.kind === 'text') {
@@ -139,10 +139,13 @@ function add(shape: Shape): Live {
   return item
 }
 
-function paint({ shape, el, drag, size, turn }: Live): void {
-  drag.setPosition(shape.x, shape.y)
-  size.setSize(shape.width, shape.height)
-  turn.setAngle(shape.angle)
+function paint({ shape, el }: Live): void {
+  Object.assign(el.style, {
+    width: `${shape.width}px`,
+    height: `${shape.height}px`,
+    // In this order, a draggable and a group read the position and the angle back from it.
+    transform: `translate3d(${shape.x}px, ${shape.y}px, 0) rotate(${shape.angle}deg)`,
+  })
   el.style.setProperty('--color', shape.color)
   if (shape.kind !== 'text') return
   el.querySelector('p')!.textContent = shape.text ?? ''
@@ -150,7 +153,7 @@ function paint({ shape, el, drag, size, turn }: Live): void {
 }
 
 function remove(item: Live): void {
-  for (const it of [item.drag, item.size, item.turn]) it.destroy()
+  item.drag.destroy()
   item.el.remove()
   live = live.filter((l) => l !== item)
 }
@@ -167,6 +170,7 @@ function save(): void {
   if (now === past.at(-1)) return
   past.push(now)
   future = []
+  putFrame()
   showLayers()
   showFields()
 }
@@ -187,7 +191,7 @@ function restore(text: string): void {
   })
   for (const l of live) board.append(l.el)
   selection.select(selection.selected.filter((el) => el.isConnected))
-  around.refresh()
+  putFrame()
   showLayers()
   showFields()
 }
@@ -203,57 +207,77 @@ function redo(): void {
   restore(next)
 }
 
-// The handles sit on the shape when it is chosen alone.
-const handles = document.createElement('div')
-handles.className = 'handles'
-handles.innerHTML = [
+// One frame around whatever is chosen, above all shapes, so that none of them can cover a handle.
+const frame = document.createElement('div')
+frame.className = 'handles'
+frame.innerHTML = [
   ['n w', 'Top left'],
   ['n e', 'Top right'],
   ['s e', 'Bottom right'],
   ['s w', 'Bottom left'],
   ['knob', 'Turn'],
+  ['pivot', 'Pivot'],
 ]
   .map(([name, label]) => `<span class="${name}" aria-label="${label}"></span>`)
   .join('')
-let held: Live | undefined
-
-// Several get a frame around them, which resizes and turns them as one.
-const frame = document.createElement('div')
-frame.className = 'handles around'
-frame.innerHTML = handles.innerHTML
 board.append(frame)
+
+/** The pivot of several, which lasts as long as they are chosen. One shape keeps its own. */
+let shared: Shape['pivot'] = null
+const pivotNow = () => {
+  const all = chosen()
+  return all.length === 1 ? all[0].shape.pivot : shared
+}
+function setPivot(to: Shape['pivot']): void {
+  const all = chosen()
+  if (all.length === 1) all[0].shape.pivot = to
+  else shared = to
+}
+
 const around = group(frame, {
-  items: () => (selection.selected.length > 1 ? selection.selected : []),
-  // They are dragged by themselves, and take each other along.
+  items: () => selection.selected,
+  // Shapes are dragged by themselves, and take each other along.
   drag: false,
   resize: {
     edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
     minWidth: 8,
     minHeight: 8,
-    aspectRatio: (e) => e.shiftKey && 'preserve',
-    fromPivot: (e) => e.altKey,
+    aspectRatio: (e) => (e.shiftKey || chosen().some((l) => l.shape.locked)) && 'preserve',
+    fromPivot: (e) => e.altKey || 'across',
+    modifiers: [align()],
   },
-  rotate: { handle: '.knob', snap: (e) => (e.shiftKey ? 15 : undefined) },
+  rotate: {
+    handle: '.knob',
+    pivotHandle: '.pivot',
+    snap: (e) => (e.shiftKey ? 15 : undefined),
+    onPivotEnd({ pivot }) {
+      setPivot(pivot)
+      save()
+    },
+  },
+  onGroupMove({ items }) {
+    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    showFields()
+  },
   onGroupEnd({ items }) {
     for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
-    save()
+    // The frame is still being let go of.
+    queueMicrotask(save)
   },
 })
 
-function showSelection(): void {
-  const all = chosen()
-  const one = all.length === 1 ? all[0] : undefined
-  if (held !== one) {
-    handles.remove()
-    if (one) {
-      one.el.append(handles)
-      // They are there now, so they can take focus.
-      one.size.updateOptions({ edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' } })
-      one.turn.updateOptions({ handle: '.knob' })
-    }
-    held = one
-  }
+/** Around several that were turned it lies level again. */
+function putFrame(): void {
   around.refresh()
+  const pivot = pivotNow()
+  frame.classList.toggle('pivots', !!pivot)
+  if (pivot) around.rotate!.setPivot(pivot.x, pivot.y)
+}
+
+function showSelection(): void {
+  shared = null
+  board.classList.toggle('several', selection.selected.length > 1)
+  putFrame()
   showLayers()
   showFields()
 }
@@ -296,6 +320,7 @@ function showFields(): void {
     if (document.activeElement !== input) input.value = String(Math.round(shape[name]))
   }
   $('#lock').ariaPressed = String(!!shape.locked)
+  $('#pivot').ariaPressed = String(!!pivotNow())
   for (const input of fields.querySelectorAll<HTMLInputElement>('[name=color]'))
     input.checked = input.value === shape.color
 }
@@ -303,6 +328,12 @@ const lock = $('#lock')
 lock.addEventListener('click', () => {
   const locked = lock.ariaPressed !== 'true'
   for (const l of chosen()) l.shape.locked = locked
+  save()
+})
+$('#pivot').addEventListener('click', () => {
+  setPivot(pivotNow() ? null : { x: 0.5, y: 0.5 })
+  putFrame()
+  showFields()
   save()
 })
 fields.addEventListener('submit', (e) => e.preventDefault())
@@ -351,8 +382,6 @@ dropzone(stage, {
 
 function erase(): void {
   const all = chosen()
-  handles.remove()
-  held = undefined
   selection.select([])
   all.forEach(remove)
   save()

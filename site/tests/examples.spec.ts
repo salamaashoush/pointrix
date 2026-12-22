@@ -58,12 +58,12 @@ test.describe('design tool', () => {
     const box = shape(page, 6)
     await pull(page, await middle(box), [900, 520])
     const before = await middle(box)
-    await pull(page, await middle(page.locator('.shape .knob')), [before[0] + 200, before[1]])
+    await pull(page, await middle(page.locator('.handles .knob')), [before[0] + 200, before[1]])
     await expect(field(page, 'angle')).toHaveValue('90')
     const turned = await middle(box)
     expect(Math.hypot(turned[0] - before[0], turned[1] - before[1])).toBeLessThan(1.5)
     await page.keyboard.down('Alt')
-    const [x, y] = await middle(page.locator('.shape .s.e'))
+    const [x, y] = await middle(page.locator('.handles .s.e'))
     await pull(page, [x, y], [x - 30, y + 40])
     await page.keyboard.up('Alt')
     const grown = await middle(box)
@@ -71,12 +71,85 @@ test.describe('design tool', () => {
     expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(190)
   })
 
+  test('Shift moves straight, Ctrl does not snap, and a round shape aligns by what is seen of it', async ({ page }) => {
+    const ball = shape(page, 5)
+    const rect = (await shape(page, 6).boundingBox())!
+    const start = await middle(ball)
+    const lines = page.locator('#lines .line')
+    // Turned by 45 degrees, the corners of its box reach far out, but the ball does not.
+    await ball.click()
+    await field(page, 'angle').fill('45')
+    await field(page, 'angle').press('Enter')
+    const radius =
+      (90 * (await ball.evaluate((el) => new DOMMatrix(getComputedStyle(el.parentElement!).transform).a))) / 2
+    await page.mouse.move(...start)
+    await page.mouse.down()
+    // Its right side comes near the right side of the rectangle.
+    await page.mouse.move(rect.x + rect.width - radius + 4, start[1] - 30, { steps: 8 })
+    await frames(page)
+    expect((await middle(ball))[0] + radius).toBeCloseTo(rect.x + rect.width, 0)
+    await expect(lines.first()).toBeVisible()
+    await page.keyboard.down('Control')
+    await frames(page)
+    expect((await middle(ball))[0] + radius).toBeCloseTo(rect.x + rect.width + 4, 0)
+    await expect(lines).toHaveCount(0)
+    await page.keyboard.up('Control')
+    await page.keyboard.down('Shift')
+    await frames(page)
+    expect((await middle(ball))[1]).toBeCloseTo(start[1], 1)
+    await page.mouse.up()
+    await page.keyboard.up('Shift')
+    // Begun with Shift, it is still chosen.
+    await page.keyboard.down('Shift')
+    await pull(page, await middle(ball), [start[0] + 10, start[1] + 90])
+    await page.keyboard.up('Shift')
+    await expect(ball).toHaveClass(/selected/)
+    expect((await middle(ball))[1]).toBeGreaterThan(start[1] + 60)
+  })
+
+  test('a shape under another one can still be turned', async ({ page }) => {
+    const ball = shape(page, 5)
+    // Its knob comes to lie under the rectangle, which is above it.
+    const [x, y] = await middle(shape(page, 6))
+    await pull(page, await middle(ball), [x, y + 60])
+    const before = await middle(ball)
+    const rect = await middle(shape(page, 6))
+    await pull(page, await middle(page.locator('.handles .knob')), [before[0] + 150, before[1]])
+    await expect(field(page, 'angle')).toHaveValue('90')
+    const after = await middle(ball)
+    expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeLessThan(1)
+    expect(await middle(shape(page, 6))).toEqual(rect)
+  })
+
+  test('turns around a pivot that is put on a corner, and takes it back', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [980, 420])
+    const start = (await box.boundingBox())!
+    await page.getByRole('button', { name: 'Pivot', exact: true }).click()
+    const pivot = page.locator('.handles .pivot')
+    await pull(page, await middle(pivot), [start.x, start.y])
+    // Moving it leaves the shape alone.
+    const same = (await box.boundingBox())!
+    expect(Math.hypot(same.x - start.x, same.y - start.y)).toBeLessThan(1)
+    const corner = await middle(pivot)
+    expect(Math.hypot(corner[0] - start.x, corner[1] - start.y)).toBeLessThan(1)
+    const knob = await middle(page.locator('.handles .knob'))
+    await pull(page, knob, [corner[0] + 120, corner[1] + 60], [corner[0], corner[1] + 160])
+    const now = await middle(pivot)
+    expect(Math.hypot(now[0] - corner[0], now[1] - corner[1])).toBeLessThan(1)
+    expect(Number(await field(page, 'angle').inputValue())).toBeGreaterThan(80)
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+    const back = (await box.boundingBox())!
+    expect(Math.hypot(back.x - start.x, back.y - start.y)).toBeLessThan(1)
+    await expect(page.locator('#pivot')).toHaveAttribute('aria-pressed', 'false')
+  })
+
   test('resizes several at once, and undoes it', async ({ page }) => {
     const [a, b] = [shape(page, 5), shape(page, 6)]
     await a.click()
     await b.click({ modifiers: ['Shift'] })
     const [before, other] = [(await a.boundingBox())!, (await b.boundingBox())!]
-    const [x, y] = await middle(page.locator('.around .s.e'))
+    const [x, y] = await middle(page.locator('.handles .s.e'))
     await pull(page, [x, y], [x - 60, y + 100])
     const [now, then] = [(await a.boundingBox())!, (await b.boundingBox())!]
     expect(now.width).toBeLessThan(before.width - 20)
@@ -99,7 +172,7 @@ test.describe('design tool', () => {
       return w / h
     }
     const grow = async () => {
-      const [x, y] = await middle(page.locator('.shape .s.e'))
+      const [x, y] = await middle(page.locator('.handles .s.e'))
       await pull(page, [x, y], [x + 60, y + 10])
     }
     await page.keyboard.down('Shift')
@@ -121,10 +194,10 @@ test.describe('design tool', () => {
   test('turns with the knob, and resizes what is turned', async ({ page }) => {
     await expect(field(page, 'angle')).toHaveValue('-18')
     const [cx, cy] = await middle(shape(page, 2))
-    await pull(page, await middle(page.locator('.shape .knob')), [cx + 60, cy - 60], [cx + 90, cy])
+    await pull(page, await middle(page.locator('.handles .knob')), [cx + 60, cy - 60], [cx + 90, cy])
     await expect(field(page, 'angle')).toHaveValue('90')
     const width = Number(await field(page, 'width').inputValue())
-    const corner = page.locator('.shape .s.e')
+    const corner = page.locator('.handles .s.e')
     const [x, y] = await middle(corner)
     await pull(page, [x, y], [x, y + 60])
     expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(width + 30)

@@ -118,12 +118,12 @@ resizable('.list', {
 `when` runs a modifier only while a test holds. A key counts as soon as it is pressed, also when the pointer rests.
 
 ```ts
-import { snapGrid, straight, when } from 'pointrix/modifiers'
+import { guides, straight, when } from 'pointrix/modifiers'
 
 draggable('.shape', {
   modifiers: [
     when((e) => e.shiftKey, straight()), // Shift keeps to one direction
-    when((e) => !e.altKey, snapGrid({ x: 10, y: 10 })), // Alt turns snapping off
+    when((e) => !e.ctrlKey && !e.metaKey, guides({ targets: others, onChange: draw })), // Ctrl or Cmd turns snapping off
   ],
 })
 ```

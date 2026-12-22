@@ -296,6 +296,7 @@ export class Resizable extends Pointrix {
       startSize: size,
       scale: { x: scaleX, y: scaleY },
       event: e,
+      turn: this._turn?.rest,
       onScroll: () => {
         this._space.follow()
         this._flush()

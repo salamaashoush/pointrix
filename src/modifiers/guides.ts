@@ -1,5 +1,5 @@
 import { scrolledBy } from '../space'
-import type { Modifier, Point } from '../types'
+import type { ActiveEdges, Modifier, Point } from '../types'
 
 /** Which places of a box can align, as shares of its length. */
 const ALL = [0, 0.5, 1]
@@ -28,6 +28,11 @@ export interface GuidesOptions {
   along?: () => Iterable<Element>
   /** Also stop where the gaps to the neighbours are equal, while dragging (default false). */
   gaps?: boolean
+  /**
+   * The box of an element on the screen. Default: `getBoundingClientRect()`, which for something round that
+   * is turned goes by its corners, where nothing is seen.
+   */
+  box?: (element: Element) => { left: number; top: number; width: number; height: number }
   /** How near, in pixels of the screen (default 6). */
   range?: number
   /** The lines to draw. Empty when there are none, and at the end. */
@@ -61,10 +66,10 @@ function toNearest(lines: Line[], place: number): number {
 }
 
 /** The box around an element and what moves with it. */
-function around(element: Element, others: Iterable<Element>): DOMRect {
-  let { left, top, right, bottom } = element.getBoundingClientRect()
+function around(element: Element, others: Iterable<Element>, boxOf: (el: Element) => DOMRect): DOMRect {
+  let { left, top, right, bottom } = boxOf(element)
   for (const el of others) {
-    const r = el.getBoundingClientRect()
+    const r = boxOf(el)
     left = Math.min(left, r.left)
     top = Math.min(top, r.top)
     right = Math.max(right, r.right)
@@ -132,9 +137,13 @@ function evenGaps(boxes: DOMRect[], axis: 'x' | 'y', at: number, length: number,
 /**
  * Align edges and centres with those of other elements, while dragging or
  * resizing. Turned elements align by the box around them when they are
- * dragged, and not at all when they are resized.
+ * dragged, and by the corner or the side that is pulled when they are resized.
  */
-export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOptions): Modifier {
+export function guides({ targets, along, gaps, box: measure, range = 6, onChange }: GuidesOptions): Modifier {
+  const boxOf = (el: Element): DOMRect => {
+    const r = measure?.(el)
+    return r ? new DOMRect(r.left, r.top, r.width, r.height) : el.getBoundingClientRect()
+  }
   const lines: Record<'x' | 'y', Line[]> = { x: [], y: [] }
   let boxes: DOMRect[] = []
   let start: DOMRect | undefined
@@ -158,17 +167,99 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
       return [{ axis, kind: 'line', at: near[0].at, from: Math.min(from, ...ends), to: Math.max(to, ...ends) }]
     })
 
+  /** Back to where all of it is on screen now. */
+  const shift = (found: Guide[], element: HTMLElement, sx: number, sy: number): Guide[] => {
+    if (!found.length || !onChange) return found
+    const now = scrolledBy(element)
+    const x = (scrolled.x - now.x) * sx
+    const y = (scrolled.y - now.y) * sy
+    for (const g of found) {
+      // A gap lies the other way round than a line.
+      const [on, over] = (g.axis === 'x') === (g.kind === 'line') ? [x, y] : [y, x]
+      g.at += on
+      g.from += over
+      g.to += over
+    }
+    return found
+  }
+
+  /** Resize something turned until the corner or the middle of the side that is pulled is on a line. */
+  const pull = (
+    size: { width: number; height: number },
+    from: { width: number; height: number },
+    edges: ActiveEdges,
+    anchor: Point,
+    ratio: number,
+    { a, b, c, d }: { a: number; b: number; c: number; d: number },
+    sx: number,
+    sy: number,
+  ): Guide[] => {
+    const held = {
+      x: edges.left ? 0 : edges.right ? 1 : 0.5,
+      y: edges.top ? 0 : edges.bottom ? 1 : 0.5,
+    }
+    // Where a pixel more of width, and of height, takes it on screen while the anchor stays.
+    const wide = { x: a * (held.x - anchor.x) * sx, y: b * (held.x - anchor.x) * sy }
+    const high = { x: c * (held.y - anchor.y) * sx, y: d * (held.y - anchor.y) * sy }
+    const [ax, ay] = [(anchor.x - 0.5) * from.width, (anchor.y - 0.5) * from.height]
+    const still = {
+      x: start!.left + start!.width / 2 + (a * ax + c * ay) * sx,
+      y: start!.top + start!.height / 2 + (b * ax + d * ay) * sy,
+    }
+    const at = () => ({
+      x: still.x + size.width * wide.x + size.height * high.x,
+      y: still.y + size.width * wide.y + size.height * high.y,
+    })
+    const p = at()
+    const near = (k: 'x' | 'y') => {
+      const by = toNearest(lines[k], p[k])
+      return Math.abs(by) <= range ? by : undefined
+    }
+    const by = { x: near('x'), y: near('y') }
+    if (by.x === undefined && by.y === undefined) return []
+    let grow = { width: 0, height: 0 }
+    const det = wide.x * high.y - wide.y * high.x
+    const both = (edges.left || edges.right) && (edges.top || edges.bottom) && !ratio
+    if (both && Math.abs(det) > 1e-3) {
+      const [x, y] = [by.x ?? 0, by.y ?? 0]
+      grow = { width: (x * high.y - y * high.x) / det, height: (y * wide.x - x * wide.y) / det }
+    } else {
+      // It can only go one way, so it stops where that crosses the nearer line.
+      const sideways = edges.left || edges.right
+      const step = ratio ? { width: 1, height: 1 / ratio } : { width: sideways ? 1 : 0, height: sideways ? 0 : 1 }
+      const way = {
+        x: step.width * wide.x + step.height * high.x,
+        y: step.width * wide.y + step.height * high.y,
+      }
+      const far = Math.hypot(way.x, way.y)
+      let best = Infinity
+      for (const k of ['x', 'y'] as const) {
+        const times = (by[k] ?? Infinity) / way[k]
+        // Nearly along the line, a small step to it would be a long way.
+        if (Math.abs(way[k]) > far / 3 && Math.abs(times) < Math.abs(best)) best = times
+      }
+      if (!Number.isFinite(best)) return []
+      grow = { width: step.width * best, height: step.height * best }
+    }
+    if (size.width + grow.width < 1 || size.height + grow.height < 1) return []
+    size.width += grow.width
+    size.height += grow.height
+    if (!onChange) return []
+    const q = at()
+    return [...collect('x', q.x, 0, q.y, q.y, LOW), ...collect('y', q.y, 0, q.x, q.x, LOW)]
+  }
+
   return {
     name: 'guides',
-    onStart({ element }) {
-      start = around(element, along?.() ?? [])
+    onStart({ element, edges }) {
+      start = edges ? element.getBoundingClientRect() : around(element, along?.() ?? [], boxOf)
       scrolled = scrolledBy(element)
       lines.x = []
       lines.y = []
       boxes = []
       for (const el of targets()) {
         if (el === element || element.contains(el)) continue
-        const box = el.getBoundingClientRect()
+        const box = boxOf(el)
         if (gaps) boxes.push(box)
         lines.x.push({ at: box.left, box }, { at: box.left + box.width / 2, box }, { at: box.right, box })
         lines.y.push({ at: box.top, box }, { at: box.top + box.height / 2, box }, { at: box.bottom, box })
@@ -176,10 +267,15 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
       // Sorted once, so that a move looks at a few of them and not at all.
       for (const axis of ['x', 'y'] as const) lines[axis].sort((a, b) => a.at - b.at)
     },
-    modify({ position, startPosition, size, startSize, edges, anchor, ratio, element, scale }) {
+    modify({ position, startPosition, size, startSize, edges, anchor, ratio, turn, only, element, scale }) {
       if (!start) return
       const sx = scale?.x ?? 1
       const sy = scale?.y ?? 1
+      if (edges && turn && (Math.abs(turn.b) > 1e-6 || Math.abs(turn.c) > 1e-6)) {
+        tell(shift(pull(size!, startSize!, edges, anchor!, ratio ?? 0, turn, sx, sy), element, sx, sy))
+        return
+      }
+      // Turned by something around it.
       if (edges && Math.abs(start.width - startSize!.width * sx) > 1) return
       // Where the box would be without us, as if nothing had scrolled: the lines were read then too.
       let left = start.left + (position.x - startPosition.x) * sx
@@ -194,7 +290,7 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
         const low = across ? edges?.left : edges?.top
         const high = across ? edges?.right : edges?.bottom
         // The other side follows from the first that aligned.
-        if ((edges && !low && !high) || (ratio && onX.length)) continue
+        if ((edges && !low && !high) || (ratio && onX.length) || (only && only !== axis)) continue
         const at = across ? left : top
         const length = across ? width : height
         // While resizing only the edge that is pulled can align.
@@ -233,21 +329,9 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
           ? [...evenGaps(boxes, 'x', left, width, top, height), ...evenGaps(boxes, 'y', top, height, left, width)]
           : []),
       ]
-      if (found.length) {
-        // Back to where all of it is on screen now.
-        const now = scrolledBy(element)
-        const x = (scrolled.x - now.x) * sx
-        const y = (scrolled.y - now.y) * sy
-        for (const g of found) {
-          // A gap lies the other way round than a line.
-          const [on, over] = (g.axis === 'x') === (g.kind === 'line') ? [x, y] : [y, x]
-          g.at += on
-          g.from += over
-          g.to += over
-        }
-      }
-      tell(found)
+      tell(shift(found, element, sx, sy))
     },
+    onSkip: () => tell([]),
     onEnd: () => tell([]),
   }
 }

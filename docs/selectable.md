@@ -16,7 +16,7 @@ const selection = selectable('#stage', {
 
 <!-- demo: select -->
 
-Drag over an empty place to draw a box. A click chooses one thing, Shift adds or takes away, and a click on nothing lets go of all. Escape while drawing gives back what was chosen before.
+Drag over an empty place to draw a box. A click chooses one thing, Shift adds or takes away, and does not get in the way of a drag, and a click on nothing lets go of all. Escape while drawing gives back what was chosen before.
 
 ## Options
 

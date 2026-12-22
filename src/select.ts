@@ -23,6 +23,8 @@ export class Selectable extends Pointrix {
   _box: HTMLElement | undefined
   _rects: Array<[HTMLElement, DOMRect]> = []
   _clicks: AbortController
+  /** Pressed with Shift while it was chosen. */
+  _leaving: HTMLElement | undefined
 
   constructor(element: HTMLElement, options: SelectOptions) {
     super(element, {
@@ -41,13 +43,19 @@ export class Selectable extends Pointrix {
         pointerdown: (e) => {
           const item = this._itemAt(e)
           if (!item || e.button || !this._enabled) return
-          if (e.shiftKey) this.toggle(item)
+          if (e.shiftKey) {
+            // One that is chosen may be about to be dragged, so it only goes with a click.
+            this._leaving = this._chosen.has(item) ? item : undefined
+            if (!this._leaving) this.toggle(item)
+          }
           // One of several that are chosen: they may be about to move together.
           else if (!this._chosen.has(item)) this.select([item])
         },
         // Does not come after a drag.
         click: (e) => {
           const item = this._itemAt(e)
+          if (item && e.shiftKey && item === this._leaving) this.toggle(item)
+          this._leaving = undefined
           if (item && !e.shiftKey && this._enabled && e.detail) this.select([item])
         },
       },

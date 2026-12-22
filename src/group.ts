@@ -8,7 +8,7 @@ import { Resizable } from './resize'
 import type { ResizeOptions } from './resize'
 import { Rotatable } from './rotate'
 import type { RotateOptions } from './rotate'
-import { originOf, readAngle, turned, writePlacement } from './space'
+import { extraOf, originOf, readAngle, sizeOf, turned, writePlacement } from './space'
 import type { Placement } from './space'
 import type { Point } from './types'
 
@@ -70,8 +70,9 @@ const rotation = (angle: number) => {
 function read(element: HTMLElement): Member {
   const place: Placement = { x: 0, y: 0, rest: '' }
   const { angle, outer } = readAngle(element, place)
-  const { offsetWidth: width, offsetHeight: height, offsetLeft, offsetTop } = element
+  const { offsetLeft, offsetTop } = element
   const style = getComputedStyle(element)
+  const { x: width, y: height } = sizeOf(element, style)
   const origin = originOf(element)
   const offset = { x: offsetLeft, y: offsetTop }
   const by = turned(rotation(angle), (0.5 - origin.x) * width, (0.5 - origin.y) * height)
@@ -84,7 +85,7 @@ function read(element: HTMLElement): Member {
     width,
     height,
     angle,
-    extra: { x: width - parseFloat(style.width), y: height - parseFloat(style.height) },
+    extra: extraOf(style),
     centre: {
       x: offset.x + place.x + origin.x * width + by.x,
       y: offset.y + place.y + origin.y * height + by.y,

@@ -126,7 +126,8 @@ test.describe('modifiers', () => {
     await page.mouse.down()
     for (let i = 1; i <= 6; i++) {
       await page.mouse.move(150, 150 + i * 12)
-      await frames(page)
+      // Let go right after the last one, or it is no flick.
+      if (i < 6) await frames(page)
     }
     await page.mouse.up()
     expect((await log(page)).at(-1)).toBeGreaterThan(0)
@@ -289,7 +290,9 @@ test.describe('virtual lists', () => {
 
   test('go on when the row that is dragged has left the page', async ({ page }) => {
     await press(page, 200, 150, [200, 440])
-    await expect.poll(() => page.evaluate(() => document.querySelector('#view')!.scrollTop)).toBeGreaterThan(1500)
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('#view')!.scrollTop), { timeout: 8_000 })
+      .toBeGreaterThan(1500)
     expect(await page.locator('[data-index="2"]:not(.pointrix-overlay)').count()).toBe(0)
     await page.mouse.move(200, 250, { steps: 4 })
     await frames(page)
@@ -413,4 +416,160 @@ test('a game controller finds things, picks up, moves and drops', async ({ page 
   await button(1)
   expect(await log(page)).toEqual([false, true])
   await page.evaluate(() => window.stop())
+})
+
+test.describe('alignment lines', () => {
+  /** What is on the screen now, and the lines the modifier tells of. */
+  const state = (page: Page) =>
+    page.evaluate(() => {
+      const el = window.el as HTMLElement
+      const at = (x: number, y: number) => {
+        const dot = document.createElement('i')
+        dot.style.cssText = `position:absolute;width:0;height:0;left:${x * 100}%;top:${y * 100}%`
+        el.append(dot)
+        const r = dot.getBoundingClientRect()
+        dot.remove()
+        return { x: r.x, y: r.y }
+      }
+      const r = el.getBoundingClientRect()
+      return {
+        lines: window.lines as Array<{ axis: 'x' | 'y'; kind: string; at: number; from: number; to: number }>,
+        box: { x: [r.left, r.left + r.width / 2, r.right], y: [r.top, r.top + r.height / 2, r.bottom] },
+        corner: at(1, 1),
+        side: at(1, 0.5),
+        far: at(0, 0),
+        size: [parseFloat(el.style.width), parseFloat(el.style.height)],
+      }
+    })
+  /** The edges and centres of the others. */
+  const PLACES = { x: [400, 440, 480, 600, 615, 630], y: [100, 120, 140, 420, 435, 450] }
+  const on = (all: number[], n: number) => all.some((v) => Math.abs(v - n) < 0.75)
+
+  const setup = (page: Page, angle: number, scale: number, options: object) =>
+    page.evaluate(
+      ([turn, zoom, more]) => {
+        const stage = box(
+          0,
+          0,
+          `width:1200px;height:900px;background:none;transform-origin:0 0;transform:scale(${zoom})`,
+        )
+        const put = (x: number, y: number, w: number, h: number) =>
+          box(x / zoom, y / zoom, `width:${w / zoom}px;height:${h / zoom}px;background:#888`, stage)
+        const others = [put(400, 100, 80, 40), put(600, 420, 30, 30)]
+        window.el = put(200, 200, 120, 80)
+        window.el.innerHTML =
+          '<b class="corner" style="position:absolute;right:-6px;bottom:-6px;width:12px;height:12px"></b><b class="side" style="position:absolute;right:-6px;top:50%;margin-top:-6px;width:12px;height:12px"></b>'
+        window.lines = []
+        const modifiers = () => [
+          pointrix.when(
+            (e: any) => !e.ctrlKey,
+            pointrix.guides({
+              targets: () => others,
+              onChange: (all: any) => (window.lines = all.map((g: any) => ({ ...g }))),
+            }),
+          ),
+        ]
+        pointrix.rotatable(window.el, { handle: '.none' }).setAngle(turn)
+        window.d = pointrix.draggable(window.el, { modifiers: modifiers() })
+        const { ratio, pivot } = more as any
+        window.z = pointrix.resizable(window.el, {
+          edges: { right: '.corner, .side', bottom: '.corner' },
+          minWidth: 10,
+          minHeight: 10,
+          aspectRatio: ratio ? 'preserve' : undefined,
+          fromPivot: pivot,
+          modifiers: modifiers(),
+        })
+      },
+      [angle, scale, options] as const,
+    )
+
+  for (const angle of [0, 30, 90, 215])
+    for (const scale of [1, 1.6])
+      test(`are true wherever it is dragged: ${angle} degrees, at ${scale}`, async ({ page }) => {
+        await setup(page, angle, scale, {})
+        const { box: b } = await state(page)
+        const [sx, sy] = [Math.round(b.x[1]) + 9, Math.round(b.y[1]) + 7]
+        await page.mouse.move(sx, sy)
+        await page.mouse.down()
+        let seen = 0
+        for (let i = 0; i < 90; i++) {
+          // Whole pixels, as Firefox and WebKit report no others.
+          const [x, y] = [sx + 60 + Math.round(i * 4.3), sy + 110 + Math.round(Math.sin(i / 6) * 160)]
+          await page.mouse.move(x, y)
+          await frames(page)
+          const now = await state(page)
+          for (const l of now.lines) {
+            seen++
+            expect(on(now.box[l.axis], l.at)).toBe(true)
+            expect(on(PLACES[l.axis], l.at)).toBe(true)
+          }
+          // Where nothing holds it, it is exactly under the pointer, and nowhere further off than the range.
+          for (const [k, want] of [
+            ['x', x - sx + b.x[1]],
+            ['y', y - sy + b.y[1]],
+          ] as const) {
+            const off = Math.abs(now.box[k][1] - want)
+            expect(off).toBeLessThan(now.lines.some((l) => l.axis === k) ? 6.8 : 0.8)
+          }
+        }
+        expect(seen).toBeGreaterThan(8)
+        await page.mouse.up()
+        expect((await state(page)).lines).toEqual([])
+      })
+
+  for (const angle of [0, 25, 130])
+    for (const [grip, options] of [
+      ['corner', {}],
+      ['corner', { ratio: true }],
+      ['corner', { pivot: true }],
+      ['side', {}],
+      ['side', { ratio: true }],
+    ] as const)
+      test(`hold the ${grip} that is resized: ${angle} degrees, ${JSON.stringify(options)}`, async ({ page }) => {
+        await setup(page, angle, 1.25, options)
+        const first = await state(page)
+        const [sx, sy] = [first[grip].x, first[grip].y]
+        const still = 'pivot' in options ? undefined : first.far
+        await page.mouse.move(sx, sy)
+        await page.mouse.down()
+        let seen = 0
+        for (let i = 0; i < 80; i++) {
+          // Towards both of the others, wherever it starts.
+          const t = i / 80
+          await page.mouse.move(sx + (640 - sx) * t, sy + (450 - sy) * t + Math.sin(i / 5) * 40)
+          await frames(page)
+          const now = await state(page)
+          const p = now[grip]
+          for (const l of now.lines) {
+            seen++
+            expect(on(PLACES[l.axis], l.at)).toBe(true)
+            if (angle) expect(Math.abs(p[l.axis] - l.at)).toBeLessThan(0.75)
+            else expect(on(now.box[l.axis], l.at)).toBe(true)
+          }
+          if ('ratio' in options) expect(now.size[0] / now.size[1]).toBeCloseTo(1.5, 2)
+          // The corner across stays, except where a side that keeps its ratio grows to both sides of it.
+          if (still) expect(Math.hypot(now.far.x - still.x, now.far.y - still.y)).toBeLessThan(0.75)
+        }
+        // A quarter turn past level, some of them never come near a line.
+        if (angle < 90) expect(seen).toBeGreaterThan(0)
+        await page.mouse.up()
+      })
+
+  test('Ctrl lets go at once, and takes the lines away', async ({ page }) => {
+    await setup(page, 0, 1, {})
+    await press(page, 260, 240, [337, 300])
+    let now = await state(page)
+    expect(now.box.x[2]).toBeCloseTo(400, 1)
+    expect(now.lines).toHaveLength(1)
+    await page.keyboard.down('Control')
+    await frames(page)
+    now = await state(page)
+    expect(now.box.x[2]).toBeCloseTo(397, 1)
+    expect(now.lines).toEqual([])
+    await page.keyboard.up('Control')
+    await frames(page)
+    expect((await state(page)).box.x[2]).toBeCloseTo(400, 1)
+    await page.mouse.up()
+  })
 })

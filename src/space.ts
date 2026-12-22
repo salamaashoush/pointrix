@@ -98,10 +98,26 @@ export interface Turn {
   origin: Point
 }
 
-/** The size of the element in its own pixels. SVG elements only have a computed one. */
-export function sizeOf(el: HTMLElement): Point {
-  const { width, height } = el.offsetWidth ? { width: '', height: '' } : getComputedStyle(el)
-  return { x: el.offsetWidth || parseFloat(width), y: el.offsetHeight || parseFloat(height) }
+const SIDES = {
+  width: ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'],
+  height: ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'],
+} as const
+
+/** What padding and borders add to the `width` and `height` in the styles of an element. */
+export function extraOf(style: CSSStyleDeclaration): Point {
+  if (style.boxSizing === 'border-box') return { x: 0, y: 0 }
+  const sum = (side: 'width' | 'height') => SIDES[side].reduce((n, name) => n + (parseFloat(style[name]) || 0), 0)
+  return { x: sum('width'), y: sum('height') }
+}
+
+/** The size of the element in its own pixels, with their fractions, which `offsetWidth` rounds off. */
+export function sizeOf(el: HTMLElement, style = getComputedStyle(el)): Point {
+  const extra = extraOf(style)
+  // Inline elements and engines without layout have no computed size.
+  return {
+    x: parseFloat(style.width) + extra.x || el.offsetWidth || 0,
+    y: parseFloat(style.height) + extra.y || el.offsetHeight || 0,
+  }
 }
 
 /** `transform-origin`, as shares of the size. */

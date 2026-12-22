@@ -184,14 +184,13 @@
 .shape.selected {
   outline: calc(2px / var(--zoom, 1)) solid var(--cobalt);
 }
-.handles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+/* The frame shows one shape. Among several each has its outline too. */
+#board:not(.several) .shape.selected {
+  outline: none;
 }
-.handles.around {
-  inset: auto;
+.handles {
   z-index: 1;
+  pointer-events: none;
   outline: calc(1.5px / var(--zoom, 1)) solid var(--cobalt);
 }
 .handles span {
@@ -229,6 +228,20 @@
 }
 .handles .knob::before {
   border-radius: 50%;
+}
+.handles .pivot {
+  display: none;
+}
+.handles.pivots .pivot {
+  display: grid;
+}
+.handles .pivot::before {
+  width: 62%;
+  height: 62%;
+  border: calc(2px / var(--zoom, 1)) solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(#fff 18%, var(--cobalt) 22%);
+  box-shadow: 0 0 0 calc(1px / var(--zoom, 1)) var(--cobalt);
 }
 .marquee {
   border: 1px solid var(--cobalt);
@@ -643,7 +656,8 @@
   }
 }
 
-#lock {
+#lock,
+#pivot {
   display: flex;
   align-items: center;
   align-self: end;
@@ -656,7 +670,8 @@
   font-size: 13px;
   cursor: pointer;
 }
-#lock svg {
+#lock svg,
+#pivot svg {
   flex: none;
   width: 18px;
   fill: none;
@@ -664,7 +679,8 @@
   stroke-width: 2;
   stroke-linecap: round;
 }
-#lock[aria-pressed='true'] {
+#lock[aria-pressed='true'],
+#pivot[aria-pressed='true'] {
   background: var(--text);
   color: var(--paper);
 }

@@ -11,6 +11,7 @@ export function when(test: (event: InteractionEvent) => boolean, modifier: Modif
     onStart: (context) => modifier.onStart?.(context),
     modify(context) {
       if (context.event && test(context.event)) modifier.modify(context)
+      else modifier.onSkip?.()
     },
     // Always, as it may have something to clean up.
     onEnd: (context) => modifier.onEnd?.(context),

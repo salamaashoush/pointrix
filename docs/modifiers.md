@@ -72,9 +72,12 @@ Snap the element's width / height to a grid during resize.
 
 Snap individual edges to target positions during resize. Targets: `{left?, top?, right?, bottom?, range?}[]`.
 
-### `guides({ targets, along?, gaps?, range?, onChange? })`
+### `guides({ targets, along?, gaps?, box?, range?, onChange? })`
 
-Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `gaps` also finds equal distances. See [alignment lines](selectable.md#alignment-lines).
+Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `gaps` also finds equal distances. See [alignment lines](selectable.md#alignment-li
+
+Something turned aligns by the box around it when it is dragged, and by the corner or the side that is pulled when it is resized. For round shapes give `box`, a function that returns what is seen of an element, as the corners of a turned circle are empty.
+nes).
 
 ### `together(others)`
 
