@@ -6,7 +6,8 @@ async function centre(of: Locator) {
   return [r.x + r.width / 2, r.y + r.height / 2] as const
 }
 async function carry(page: Page, what: Locator, to: Locator) {
-  await what.scrollIntoViewIfNeeded()
+  // Cards are lower until they are well inside of the window, so only just in view could still be below it.
+  await what.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
   // Cards still move as they come into view, for longer on a slow machine. A press beside it would do nothing.
   await expect
     .poll(() =>
@@ -189,14 +190,19 @@ test('the kite turns around a pivot that can be moved, and resizes from it', asy
   await expect(says).toHaveText('-18°, 170 × 190, pivot 50% 50%')
   await carry(page, demo.locator('.pivot'), demo.locator('.grip.bottom.left'))
   await expect(says).toHaveText('-18°, 170 × 190, pivot 0% 100%')
-  const pivot = await centre(demo.locator('.pivot'))
+  // Within the demo, as the page may scroll in between.
+  const place = async () => {
+    const [[x, y], [left, top]] = [await centre(demo.locator('.pivot')), await centre(demo.locator('.stage'))]
+    return [x - left, y - top]
+  }
+  const pivot = await place()
   await carry(page, demo.locator('.turner'), demo.locator('.grip.right:not(.top, .bottom)'))
   await expect(says).not.toContainText('-18°')
   await demo.getByRole('radio', { name: 'The pivot' }).check({ force: true })
   await demo.locator('.grip.top.right').focus()
   await page.keyboard.press('ArrowRight')
   await expect(says).toContainText('180 × 190')
-  const now = await centre(demo.locator('.pivot'))
+  const now = await place()
   expect(Math.hypot(now[0] - pivot[0], now[1] - pivot[1])).toBeLessThan(1.5)
   await demo.locator('.pivot').dblclick()
   await expect(says).toContainText('pivot 50% 50%')
