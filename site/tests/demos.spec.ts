@@ -7,8 +7,23 @@ async function centre(of: Locator) {
 }
 async function carry(page: Page, what: Locator, to: Locator) {
   await what.scrollIntoViewIfNeeded()
-  // Cards still move a little as they come into view.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  // Cards still move as they come into view, for longer on a slow machine. A press beside it would do nothing.
+  await expect
+    .poll(() =>
+      what.evaluate(async (el) => {
+        const place = () => {
+          const r = el.getBoundingClientRect()
+          return [r.x + r.width / 2, r.y + r.height / 2] as const
+        }
+        const [x, y] = place()
+        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+        const [nx, ny] = place()
+        if (Math.hypot(nx - x, ny - y) > 0.1) return 'moving'
+        const hit = document.elementFromPoint(nx, ny)
+        return el.contains(hit) || hit?.contains(el) ? 'ready' : `under ${hit?.className}`
+      }),
+    )
+    .toBe('ready')
   const [x, y] = await centre(what)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -25,6 +40,8 @@ test.describe('the workspace at the top', () => {
   const order = (page: Page) => page.locator('.todo li:not(.pointrix-overlay)').allTextContents()
 
   test('a cursor shows what can be done, once', async ({ page }) => {
+    // Several seconds of show, and more on a slow machine.
+    test.slow()
     await page.setViewportSize({ width: 1360, height: 860 })
     await page.goto('')
     await expect(page.locator('.says')).toHaveText('sortable(list)')
@@ -99,6 +116,8 @@ test('the list beside the code says what it would save', async ({ page }) => {
 })
 
 test('the options change the code and the movement', async ({ page }) => {
+  // Cards move a little as they come into view, and a click could miss.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('')
   const demo = page.locator('[data-demo=drag]')
   await demo.getByRole('radio', { name: 'Grid' }).check({ force: true })
@@ -292,6 +311,32 @@ test.describe('building blocks', () => {
     await (await picker).setFiles(['site/public/og.png'])
     await expect(page.locator('.basket img')).toHaveCount(1)
     await expect(page.locator('.basket b')).toHaveText('1 here')
+  })
+
+  test('what is only drawn is chosen, resized, lined up and moved by keys', async ({ page }) => {
+    await page.goto('docs/canvas/')
+    const demo = page.locator('[data-demo=drawing]')
+    await demo.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const frame = demo.locator('.handles')
+    const box = async () => (await frame.boundingBox())!
+    const before = await box()
+    await demo.getByRole('button', { name: 'Left', exact: true }).click()
+    // All three start at the left side of the first now, so the frame is as wide as the widest.
+    expect((await box()).width).toBeLessThan(before.width / 2)
+    await demo.locator('canvas button', { hasText: 'Pink disc' }).focus()
+    await page.keyboard.press('Space')
+    const disc = await box()
+    expect(Math.round(disc.width)).toBe(70)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Shift+ArrowLeft')
+    const moved = await box()
+    expect([Math.round(moved.x - disc.x), Math.round(moved.y - disc.y)]).toEqual([-50, 10])
+    const [x, y] = await centre(frame.locator('.s.e'))
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 60, y + 30, { steps: 6 })
+    await page.mouse.up()
+    expect((await box()).width).toBeGreaterThan(115)
   })
 
   test('the frame turns what is chosen', async ({ page }) => {

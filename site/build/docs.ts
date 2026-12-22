@@ -123,8 +123,6 @@ function render(name: string): Page {
   return { name, title, description: meta('description'), source: source.trim(), html, headings, entries }
 }
 
-const version: string = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
-
 function write(): Page[] {
   const pages = PAGES.map(render)
   const layout = readFileSync(resolve(root, 'site/docs.html'), 'utf8')
@@ -186,11 +184,8 @@ export function docs(): Plugin {
       order: 'pre',
       handler: (html) =>
         html
-          .replaceAll('%VERSION%', version)
           // Vite does this for files, and not for links between pages.
           .replace(/(<a [^>]*?href=")\/(?!\/)/g, `$1${base}`)
-          // The site can be ahead of npm.
-          .replace(/<!-- if unreleased -->([^]*?)<!-- end -->/g, version.startsWith('1.') ? '$1' : '')
           .replace(/<pre data-code="(\w+)">([^]*?)<\/pre>/g, (_, lang, code) => {
             const text = code.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim()
             return highlight(text, lang)

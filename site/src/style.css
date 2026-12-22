@@ -225,10 +225,6 @@ input {
   max-width: none;
   margin: 0 0 14px;
 }
-.pitch .small {
-  margin: 0;
-  font-size: 14px;
-}
 .workspace {
   position: relative;
   /* What is moved past its edge does not widen the page. */
@@ -1232,6 +1228,18 @@ pre.shiki {
   height: 19px;
   background: var(--link);
 }
+.stage.ruled {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.demo > .choices {
+  margin-top: 10px;
+}
+.demo .choices button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .window-of-rows {
   height: 340px;
   overflow: auto;
@@ -1316,6 +1324,22 @@ pre.shiki {
   height: 60px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+.drawn canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.demo .choices button {
+  min-height: 44px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--stage);
+  font-size: 15px;
+  cursor: pointer;
 }
 
 /* Pictures of the examples */
@@ -1663,17 +1687,6 @@ figcaption {
   border-radius: 6px;
   padding: 0.14em 0.38em;
   background: light-dark(#0c0c0f0f, #ffffff1a);
-}
-.docs main .note code {
-  background: none;
-  padding: 0;
-}
-.note {
-  margin: 0 0 36px;
-  padding: 14px 20px;
-  border-radius: 18px;
-  background: light-dark(#ffe9b3, #3a2d0a);
-  font-size: 16px;
 }
 .table {
   overflow-x: auto;

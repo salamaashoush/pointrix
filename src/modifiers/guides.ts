@@ -1,5 +1,6 @@
 import { scrolledBy } from '../space'
-import type { ActiveEdges, Modifier, Point } from '../types'
+import { rectOf } from '../types'
+import type { ActiveEdges, Modifier, Placed, Point } from '../types'
 
 /** Which places of a box can align, as shares of its length. */
 const ALL = [0, 0.5, 1]
@@ -23,10 +24,10 @@ export interface Guide {
 }
 
 export interface GuidesOptions {
-  /** What to align to. Asked at every start, so it can leave out what moves along. */
-  targets: () => Iterable<Element>
+  /** What to align to: elements, or boxes on the screen. Asked at every start, so it can leave out what moves along. */
+  targets: () => Iterable<Placed>
   /** What moves along, as with `together`. The box around all of it aligns, and not the element alone. */
-  along?: () => Iterable<Element>
+  along?: () => Iterable<Placed>
   /** Also stop where the gaps to the neighbours are equal, while dragging (default false). */
   gaps?: boolean
   /**
@@ -68,11 +69,10 @@ function toNearest(lines: Line[], place: number): number {
   return next < -last ? next : last
 }
 
-/** The box around an element and what moves with it. */
-function around(element: Element, others: Iterable<Element>, boxOf: (el: Element) => DOMRect): DOMRect {
-  let { left, top, right, bottom } = boxOf(element)
-  for (const el of others) {
-    const r = boxOf(el)
+/** The box around one and what moves with it. */
+function around(own: DOMRect, others: DOMRect[]): DOMRect {
+  let { left, top, right, bottom } = own
+  for (const r of others) {
     left = Math.min(left, r.left)
     top = Math.min(top, r.top)
     right = Math.max(right, r.right)
@@ -151,9 +151,12 @@ export function guides({
   range = 6,
   onChange,
 }: GuidesOptions): Modifier {
-  const boxOf = (el: Element): DOMRect => {
-    const r = measure?.(el)
-    return r ? new DOMRect(r.left, r.top, r.width, r.height) : el.getBoundingClientRect()
+  const plain = (r: { left: number; top: number; width: number; height: number }) =>
+    new DOMRect(r.left, r.top, r.width, r.height)
+  const boxOf = (it: Placed): DOMRect => {
+    if (!('nodeType' in it)) return plain(it)
+    const r = measure?.(it)
+    return r ? plain(r) : it.getBoundingClientRect()
   }
   const lines: Record<'x' | 'y', Line[]> = { x: [], y: [] }
   let boxes: DOMRect[] = []
@@ -262,14 +265,16 @@ export function guides({
 
   return {
     name: 'guides',
-    onStart({ element, edges }) {
-      start = edges ? element.getBoundingClientRect() : around(element, along?.() ?? [], boxOf)
+    onStart(context) {
+      const { element, edges } = context
+      const own = edges || context.rect ? rectOf(context) : boxOf(element)
+      start = edges ? own : around(own, Array.from(along?.() ?? [], boxOf))
       scrolled = scrolledBy(element)
       lines.x = []
       lines.y = []
       boxes = []
       for (const el of targets()) {
-        if (el === element || element.contains(el)) continue
+        if ('nodeType' in el && (el === element || element.contains(el))) continue
         const box = boxOf(el)
         if (gaps) boxes.push(box)
         lines.x.push({ at: box.left, box }, { at: box.right, box })

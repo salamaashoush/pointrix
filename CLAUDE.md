@@ -25,7 +25,7 @@ bun run typecheck && bun run lint && bun run format:check
 - `site/src/examples/*.ts` are apps of one file each, tested in `site/tests/examples.spec.ts`. Pictures of them are in `site/public/examples/`.
 - The site imports the library from `src`, so it always shows the code beside it.
 - A new option goes into the table of its page in `docs/`. Sizes and benchmark figures stand in `README.md`, `docs/performance.md` and `site/index.html`.
-- The notes that 2.0 is not on npm leave the site by themselves once `package.json` says 2. The one in `README.md` does not.
+- Do not say in the docs, the website or the README that a version is not released yet.
 
 ## Layout
 

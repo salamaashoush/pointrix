@@ -2,7 +2,7 @@
 //
 // Seen like this, from above at an angle and without perspective, the board goes to the screen
 // with a plain matrix. So the camera of `canvasDrag` is all it takes to drag along the floor.
-import { canvasDrag, prefersReducedMotion, viewport } from 'pointrix'
+import { canvasDrag, nextPaint, prefersReducedMotion, viewport } from 'pointrix'
 
 interface Block {
   x: number
@@ -70,7 +70,7 @@ const drag = canvasDrag<Block>(canvas, {
       }
     return best
   },
-  render: ({ x, y }, b) => {
+  place: ({ x, y }, b) => {
     // Each block has its own room to move in.
     b.x = Math.max(0, Math.min(SIZE - b.width, x))
     b.y = Math.max(0, Math.min(SIZE - b.depth, y))
@@ -190,22 +190,23 @@ function paint(g: WebGL2RenderingContext): void {
   for (const b of blocks) cube([b.seen.x, b.seen.y, b.seen.lift], [b.width, b.depth, b.height], b.color)
 }
 
-let frame = 0
 let last = 0
-/** Draws until nothing moves any more. */
+/** Draws at the end of the frame that something moved in, and goes on until nothing does. */
 function wake(): void {
-  if (gl) frame ||= requestAnimationFrame(tick)
+  if (gl) nextPaint(tick)
 }
-function tick(now: number): void {
-  frame = 0
+function tick(): void {
+  const now = performance.now()
   let moving = false
   // By the time that passed, so it looks the same at any frame rate. After a rest it starts with one frame.
   const passed = last ? Math.min(now - last, 100) : 16
-  const share = prefersReducedMotion() ? 1 : 1 - Math.exp(-passed / 50)
+  const ease = prefersReducedMotion() ? 1 : 1 - Math.exp(-passed / 50)
   for (const b of blocks) {
     const goal = { x: b.x, y: b.y, lift: b === held ? 0.45 : 0 }
     for (const k of ['x', 'y', 'lift'] as const) {
       const gap = goal[k] - b.seen[k]
+      // In the hand it is right under the pointer. Only rising, and falling into a square, take their time.
+      const share = b === held && k !== 'lift' ? 1 : ease
       b.seen[k] = Math.abs(gap) < 0.002 ? goal[k] : b.seen[k] + gap * share
       moving ||= b.seen[k] !== goal[k]
     }

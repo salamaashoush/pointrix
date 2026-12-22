@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.0.0
 
 ### Fixed
 
@@ -31,11 +31,15 @@
 ### Added
 
 - For editors: `rotatable`, `selectable`, `viewport`, and the modifiers `guides` and `together`. Each is an import of its own, with a binding in every framework.
-- `canvasDrag`, for what is drawn on a canvas or with WebGL.
+- `scene`, which tells the library about things that are drawn on a canvas or with WebGL. `canvasDrag`, `selectable`, `group` and `guides` take it in place of elements, and `label` makes them work with a keyboard and a screen reader.
+- `align` and `distribute`, and `arrange()` of a group.
+- `nextPaint`, to draw in the same frame as things move.
 - `pointrix/sortable-core`, a sortable without auto-scroll.
 - `Sortable.grab(item)`.
 - `aspectRatio` can be a function, so Shift can keep the proportions. Events have `shiftKey`, `altKey`, `ctrlKey` and `metaKey`, and pressing one updates the interaction at once.
-- `group` moves, resizes and turns several elements as one.
+- `group` moves, resizes and turns several elements as one. With a `selection` it makes one box of all that is chosen, for grids, lines and limits alike.
+- `parent` of `selectable`, for groups that stay, also in one another: a double click goes in, Escape out.
+- `snapGrid` works for resizing.
 - `virtualSortable` sorts lists that keep only the rows in view in the page.
 - `nativeDrop` and `nativeDrag`, for files and other windows.
 - `gamepad`, for game controllers.

@@ -37,23 +37,24 @@ Making 1,000 items sortable takes 4.5 ms. SortableJS takes 0.3 ms and dnd-kit 11
 
 | Import                                                       |    Size |
 | ------------------------------------------------------------ | ------: |
+| `pointrix/arrange`                                           |  0.5 KB |
 | `pointrix/gamepad`                                           |  1.0 KB |
 | `pointrix/native`                                            |  1.9 KB |
-| `pointrix/gesture`                                           |  4.2 KB |
-| `pointrix/select`                                            |  4.5 KB |
+| `pointrix/gesture`                                           |  4.3 KB |
+| `pointrix/select`                                            |  5.8 KB |
 | `pointrix/viewport`                                          |  5.6 KB |
-| `pointrix/rotate`                                            |  7.7 KB |
+| `pointrix/rotate`                                            |  7.8 KB |
 | `pointrix/drag`                                              |  9.2 KB |
 | `pointrix/resize`                                            |  9.8 KB |
-| `useDraggable` from any binding                              |  9.5 KB |
+| `useDraggable` from any binding                              |  9.6 KB |
 | `pointrix/virtual`                                           |  9.5 KB |
-| `pointrix/canvas`                                            | 10.0 KB |
-| `pointrix/sortable-core`                                     | 12.0 KB |
-| `pointrix/sortable`                                          | 13.2 KB |
-| `pointrix/group`                                             | 15.5 KB |
-| an editor: drag, resize, rotate, select, viewport and guides | 18.9 KB |
-| drag, dropzone and sortable                                  | 17.8 KB |
-| everything                                                   | 41.4 KB |
+| `pointrix/canvas`                                            | 11.2 KB |
+| `pointrix/sortable-core`                                     | 12.1 KB |
+| `pointrix/sortable`                                          | 13.3 KB |
+| `pointrix/group`                                             | 16.5 KB |
+| an editor: drag, resize, rotate, select, viewport and guides | 20.1 KB |
+| drag, dropzone and sortable                                  | 17.9 KB |
+| everything                                                   | 45.3 KB |
 
 Modifiers add 0.1 to 2.4 KB each. Minified and gzipped, shared parts included. Bundled the same way, interact.js is 29.2 KB, SortableJS 12.4 KB, and dnd-kit 30.8 KB for dragging and 35.4 KB for sorting. So SortableJS is a little smaller than `pointrix/sortable` and a little larger than `sortable-core`, and has no keyboard control. Moveable is 75.5 KB, and Selecto, which chooses with a box, another 18.3 KB.
 

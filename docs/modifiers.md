@@ -32,6 +32,8 @@ Clamp position within bounds. `bounds` accepts `'parent'`, `'window'`, a selecto
 
 Snap to a regular grid cell.
 
+When something is resized, the side that is pulled goes to the grid, and what stays in place stays. Turned things grow in steps of the grid instead. Put it before `guides`, which then win when a line is near.
+
 ### `snapTargets({ targets, range?, relativePoints?, coordinateMode? })`
 
 Snap to arbitrary target positions with pivot support. Targets: `{x?, y?, range?}[]`, or functions `(x, y, context)` that return one. Pivot presets: `'top-left'`, `'top'`, `'top-right'`, `'left'`, `'center'`, `'right'`, `'bottom-left'`, `'bottom'`, `'bottom-right'`, or `{x, y}` in 0-1 ratios.
@@ -74,14 +76,14 @@ Snap individual edges to target positions during resize. Targets: `{left?, top?,
 
 ### `guides({ targets, along?, gaps?, centers?, box?, range?, onChange? })`
 
-Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `gaps` also finds equal distances, and `centers: false` leaves the middles out. See [alignment lines](selectable.md#alignment-li
+Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `targets` are elements, or boxes on the screen. `gaps` also finds equal distances, and `centers: false` leaves the middles out. See [alignment lines](selectable.md#alignment-li
 
-Something turned aligns by the box around it when it is dragged, and by the corner or the side that is pulled when it is resized. For round shapes give `box`, a function that returns what is seen of an element, as the corners of a turned circle are empty.
+Something turned aligns by the box around it when it is dragged, and by the corner or the side that is pulled when it is resized. For round shapes for elements give `box`, a function that returns what is seen of an element, as the corners of a turned circle are empty.
 nes).
 
 ### `together(others)`
 
-Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-them-together).
+Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-resize-and-turn-them).
 
 ### `along({ path, onProgress? })`
 

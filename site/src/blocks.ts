@@ -1,19 +1,24 @@
 // The demos of the building blocks. Each is about as short as the code beside it in the docs.
 import {
+  align,
   along,
+  distribute,
   draggable,
   group,
+  guides,
   nativeDrop,
   resizable,
   rotatable,
+  scene,
   selectable,
+  snapGrid,
   solid,
   spring,
   stops,
-  together,
   virtualSortable,
+  when,
 } from 'pointrix'
-import type { Draggable } from 'pointrix'
+import { drawGuides } from './examples/lines'
 
 const html = (root: HTMLElement, source: string) => {
   root.innerHTML = source
@@ -80,7 +85,7 @@ function maze(root: HTMLElement): void {
     modifiers: [
       solid({
         obstacles: () => root.querySelectorAll('i'),
-        onHit: (wall) => wall.animate({ background: ['var(--red)', 'var(--text)'] }, 350),
+        onHit: (wall) => (wall as Element).animate({ background: ['var(--red)', 'var(--text)'] }, 350),
       }),
     ],
     onDragMove({ x, y }) {
@@ -136,29 +141,51 @@ function together_(root: HTMLElement): void {
   const $ = html(
     root,
     `<div class="stage short several">${spots.map(([x, y], i) => `<div class="tile" aria-label="Tile ${i + 1}" style="left:${x}%;top:${y}%;background:var(--${COLORS[i]})"></div>`).join('')}
-      <div class="around">${['top left', 'top right', 'bottom right', 'bottom left'].map((c) => `<span class="grip ${c}" aria-label="${c}"></span>`).join('')}<span class="turner" aria-label="Turn"></span></div></div>`,
+      <div class="around">${['top left', 'top right', 'bottom right', 'bottom left'].map((c) => `<span class="grip ${c}" aria-label="${c}"></span>`).join('')}<span class="turner" aria-label="Turn"></span></div></div>
+      <div class="choices"><button type="button" data-group="on">Group</button><button type="button" data-group="off">Ungroup</button><label><input type="checkbox"><span>Grid</span></label></div>`,
   )
   const tiles = [...root.querySelectorAll<HTMLElement>('.tile')]
   // They get a height of their own, as their shape follows from the width until then.
   for (const t of tiles) Object.assign(t.style, { width: `${t.offsetWidth}px`, height: `${t.offsetHeight}px` })
-  const selection = selectable($('.stage'), { items: '.tile', ignoreFrom: '.around', onSelect: () => frame.refresh() })
-  const frame = group($('.around'), {
-    items: () => selection.selected,
-    drag: false,
+  // Which group a tile is in. A real app keeps this with its data.
+  const groups = new Map<unknown, string>([
+    [tiles[1], 'first'],
+    [tiles[2], 'first'],
+  ])
+  let made = 0
+  const selection = selectable($('.stage'), {
+    items: '.tile',
+    parent: (it) => groups.get(it),
+    onSelect() {
+      $<HTMLButtonElement>('[data-group=on]').disabled = selection.units.length < 2
+      $<HTMLButtonElement>('[data-group=off]').disabled = !selection.units.some((u) => typeof u === 'string')
+    },
+  })
+  const grid = $<HTMLInputElement>('[type=checkbox]')
+  const snap = () => [when(() => grid.checked, snapGrid({ x: 20, y: 20 }))]
+  group($('.around'), {
+    selection,
+    minItem: 24,
+    drag: { modifiers: snap() },
     resize: {
       edges: { top: '.top', right: '.right', bottom: '.bottom', left: '.left' },
-      minWidth: 30,
-      minHeight: 30,
+      invert: 'reposition',
       aspectRatio: (e) => e.shiftKey && 'preserve',
+      modifiers: snap(),
     },
     rotate: { handle: '.turner' },
   })
-  const drags = new Map<HTMLElement, Draggable>()
-  for (const el of tiles) {
-    const others = () => selection.selected.filter((o) => o !== el).map((o) => drags.get(o)!)
-    drags.set(el, draggable(el, { modifiers: [together(others)], onDragMove: () => frame.refresh() }))
-  }
-  selection.select(tiles.slice(1, 4))
+  grid.addEventListener('change', () => $('.stage').classList.toggle('ruled', grid.checked))
+  $('[data-group=on]').addEventListener('click', () => {
+    const id = `group ${++made}`
+    for (const unit of selection.units) groups.set(unit, id)
+    selection.refresh()
+  })
+  $('[data-group=off]').addEventListener('click', () => {
+    for (const id of selection.units) for (const [it, up] of groups) if (up === id) groups.delete(it)
+    selection.refresh()
+  })
+  selection.select(tiles.slice(1, 3))
 }
 
 function rows(root: HTMLElement): void {
@@ -234,4 +261,79 @@ function files(root: HTMLElement): void {
   })
 }
 
-export const BLOCKS = { sheet, curve, maze, trail, dial, panes, group: together_, rows, files }
+/** Nothing here is an element but the canvas, and the frame that lies over it. */
+function drawing(root: HTMLElement): void {
+  const buttons = [
+    ['left', 'Left'],
+    ['center', 'Centre'],
+    ['top', 'Top'],
+    ['middle', 'Middle'],
+    ['spread', 'Spread out'],
+  ]
+  const $ = html(
+    root,
+    `<div class="stage short drawn"><canvas aria-label="Shapes"></canvas>
+      <div class="handles">${['n w', 'n e', 's e', 's w'].map((c) => `<span class="${c}" aria-label="Resize"></span>`).join('')}<span class="knob" aria-label="Turn"></span></div><div class="marks" id="lines" aria-hidden="true"></div></div>
+      <div class="choices">${buttons.map(([value, text]) => `<button type="button" data-arrange="${value}">${text}</button>`).join('')}</div>`,
+  )
+  const canvas = $<HTMLCanvasElement>('canvas')
+  const context = canvas.getContext('2d')!
+  const shapes = [
+    { name: 'Red box', round: false, color: '#ff4a1f', x: 60, y: 60, width: 110, height: 80, angle: 0 },
+    { name: 'Blue disc', round: true, color: '#2b46ff', x: 230, y: 150, width: 90, height: 90, angle: 0 },
+    { name: 'Yellow card', round: false, color: '#ffbe1a', x: 370, y: 90, width: 90, height: 130, angle: 12 },
+    { name: 'Pink disc', round: true, color: '#ff93bd', x: 540, y: 50, width: 70, height: 70, angle: 0 },
+  ]
+  type Shape = (typeof shapes)[number]
+
+  const draw = () => {
+    const [w, h] = [canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio].map(Math.round)
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, w, h)
+    for (const s of shapes) {
+      context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
+      context.translate(s.x + s.width / 2, s.y + s.height / 2)
+      context.rotate((s.angle * Math.PI) / 180)
+      context.beginPath()
+      if (s.round) context.ellipse(0, 0, s.width / 2, s.height / 2, 0, 0, 7)
+      else context.roundRect(-s.width / 2, -s.height / 2, s.width, s.height, 14)
+      context.fillStyle = s.color
+      context.fill()
+    }
+  }
+  const drawn = scene<Shape>(canvas, { objects: () => shapes, draw, label: (s) => s.name })
+  const selection = selectable<Shape>($('.stage'), { items: drawn })
+  const snap = () => guides({ targets: () => selection.others, onChange: drawGuides($('.marks')) })
+  const frame = group<Shape>($('.handles'), {
+    selection,
+    minItem: 16,
+    drag: { modifiers: [snap()] },
+    resize: {
+      edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
+      aspectRatio: (e) => e.shiftKey && 'preserve',
+      fromPivot: (e) => e.altKey || 'across',
+      modifiers: [snap()],
+    },
+    rotate: { handle: '.knob', snap: (e) => (e.shiftKey ? 15 : undefined) },
+  })
+  for (const button of root.querySelectorAll<HTMLElement>('[data-arrange]')) {
+    const how = button.dataset.arrange!
+    button.addEventListener('click', () => frame.arrange(how === 'spread' ? distribute('x') : align(how as 'left')))
+  }
+  selection.select(shapes.slice(0, 3))
+  new ResizeObserver(() => drawn.redraw()).observe(canvas)
+}
+
+export const BLOCKS = {
+  drawing,
+  sheet,
+  curve,
+  maze,
+  trail,
+  dial,
+  panes,
+  group: together_,
+  rows,
+  files,
+}

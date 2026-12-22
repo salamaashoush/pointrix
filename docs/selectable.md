@@ -22,14 +22,16 @@ Drag over an empty place to draw a box. A click chooses one thing, Shift adds or
 
 It takes [the options every interaction has](getting-started.md#options-every-interaction-has), and these:
 
-| Option          | Type                  | Default      | Description                                                       |
-| --------------- | --------------------- | ------------ | ----------------------------------------------------------------- |
-| `items`         | `string`              |              | CSS selector for what can be chosen                               |
-| `ignoreFrom`    | `string`              |              | Presses here do not choose, such as on handles inside an item     |
-| `selectedClass` | `string`              | `'selected'` | Class on what is chosen                                           |
-| `boxClass`      | `string`              |              | Class on the box. With one it has no colours of its own.          |
-| `hit`           | `'touch' \| 'inside'` | `'touch'`    | Whether the box takes what it touches, or only what is all inside |
-| `onSelect`      | `(elements) => void`  |              | What is chosen changed. In the order of the page.                 |
+| Option          | Type                    | Default      | Description                                                                                |
+| --------------- | ----------------------- | ------------ | ------------------------------------------------------------------------------------------ |
+| `items`         | `string \| Scene`       |              | CSS selector for what can be chosen, or [a scene](canvas.md#a-scene) of drawn things       |
+| `ignoreFrom`    | `string`                |              | Presses here do not choose, such as on handles inside an item                              |
+| `parent`        | `(it) => group \| null` |              | The group that an item or a group is in, for [groups that stay](group.md#groups-that-stay) |
+| `aria`          | `boolean`               | `true`       | Items take the focus, and Space and Enter choose them, with Shift for several              |
+| `selectedClass` | `string`                | `'selected'` | Class on what is chosen                                                                    |
+| `boxClass`      | `string`                |              | Class on the box. With one it has no colours of its own.                                   |
+| `hit`           | `'touch' \| 'inside'`   | `'touch'`    | Whether the box takes what it touches, or only what is all inside                          |
+| `onSelect`      | `(elements) => void`    |              | What is chosen changed. In the order of the page.                                          |
 
 ## Methods
 
@@ -41,24 +43,25 @@ selection.toggle(a)
 
 And [the methods every instance has](instances.md).
 
-## Move them together
+`selection.others` is all that is not chosen, for the `targets` of `guides`. For groups there are `units`, `scope`, `into()`, `out()` and `refresh()`, see [groups that stay](group.md#groups-that-stay).
 
-Every shape is a `draggable` of its own. The `together` modifier takes the others along. It comes last, so they follow what snapping left of the movement.
+## Move, resize and turn them
+
+Put [a frame around them](group.md). It takes the selection, and makes one box of all that is chosen:
 
 ```ts
-import { draggable } from 'pointrix/drag'
-import { snapGrid, together } from 'pointrix/modifiers'
+import { group } from 'pointrix/group'
 
-const drags = new Map()
-for (const el of document.querySelectorAll('.shape')) {
-  const others = () => selection.selected.filter((o) => o !== el).map((o) => drags.get(o))
-  drags.set(el, draggable(el, { modifiers: [snapGrid({ x: 10, y: 10 }), together(others)] }))
-}
+group('.frame', { selection })
 ```
 
-Pressing one of several that are chosen keeps all of them, so the drag can begin. A click without a drag then leaves only that one.
+When the items are `draggable` for other reasons, such as to be dropped into lists, the `together` modifier takes the others along. It comes last, so they follow what snapping left of the movement:
 
-To resize and turn them together as well, put [a frame around them](group.md).
+```ts
+const others = () => selection.selected.filter((o) => o !== el).map((o) => drags.get(o))
+
+draggable(el, { modifiers: [snapGrid({ x: 10, y: 10 }), together(others)] })
+```
 
 ## Alignment lines
 
@@ -68,8 +71,7 @@ To resize and turn them together as well, put [a frame around them](group.md).
 import { guides } from 'pointrix/modifiers'
 
 guides({
-  targets: () => document.querySelectorAll('.shape:not(.selected)'),
-  along: () => selection.selected, // align the box around all that moves
+  targets: () => selection.others,
   gaps: true, // and stop where the gaps to the neighbours are equal
   onChange: (lines) => draw(lines),
 })

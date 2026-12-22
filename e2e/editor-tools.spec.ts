@@ -322,7 +322,7 @@ test.describe('canvasDrag', () => {
     ]
     window.c = pointrix.canvasDrag(canvas, {
       pick: (p: any) => window.things.findLast((t: any) => Math.abs(t.x - p.x) < 15 && Math.abs(t.y - p.y) < 15),
-      render: ({ x, y }: any, t: any) => Object.assign(t, { x, y }),
+      place: ({ x, y }: any, t: any) => Object.assign(t, { x, y }),
       onDragStart: (e: any) => window.log.push(e.object.id),
       ...options,
     })

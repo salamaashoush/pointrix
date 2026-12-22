@@ -133,7 +133,8 @@ export class Draggable extends Pointrix {
     this.priority = 5
     this._maxPointers = 1
     this._setCursor('idle')
-    this._describe()
+    // Nothing of ours is there yet, and what others gave it stays.
+    if (options.aria !== false) this._describe()
     this._keys = listen(element, { keydown: (e) => this._keyDown(e), blur: () => this.release() })
   }
 

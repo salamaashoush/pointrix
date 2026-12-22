@@ -1,18 +1,19 @@
 // A small design tool. Shapes are elements in a view that pans and zooms.
 import {
+  align as lineUp,
+  distribute,
   draggable,
   dropzone,
   group,
   guides,
   overlay,
   selectable,
+  snapGrid,
   sortable,
   straight,
-  together,
   viewport,
   when,
 } from 'pointrix'
-import type { Draggable } from 'pointrix'
 import { drawGuides } from './lines'
 
 interface Shape {
@@ -29,11 +30,12 @@ interface Shape {
   /** What it turns around, as shares of the size. Null for the centre. */
   pivot?: { x: number; y: number } | null
   text?: string
+  /** The group it is in. */
+  group?: number | null
 }
 interface Live {
   shape: Shape
   el: HTMLElement
-  drag: Draggable
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -46,6 +48,9 @@ const NAMES = { box: 'Rectangle', oval: 'Ellipse', text: 'Text' }
 /** In drawing order, so the last one is on top. */
 let live: Live[] = []
 let ids = 1
+/** Which group each group is in, or null. */
+let groups: Record<number, number | null> = {}
+let gridOn = false
 
 const view = viewport(stage, {
   content: board,
@@ -55,14 +60,14 @@ const view = viewport(stage, {
     // Handles keep their size while the shapes grow.
     stage.style.setProperty('--zoom', String(scale))
     stage.style.backgroundPosition = `${x}px ${y}px`
-    stage.style.backgroundSize = `${24 * scale}px ${24 * scale}px`
+    stage.style.backgroundSize = `${20 * scale}px ${20 * scale}px`
   },
 })
 
+const shapeOf = (el: Element) => live.find((l) => l.el === el)?.shape
 const selection = selectable(stage, {
   items: '.shape',
-  // Shift on a handle keeps the proportions, and does not unselect.
-  ignoreFrom: '.handles',
+  parent: (it) => (typeof it === 'number' ? groups[it] : shapeOf(it as Element)?.group),
   boxClass: 'marquee',
   onSelect: showSelection,
 })
@@ -71,7 +76,8 @@ const chosen = () => selection.selected.map((el) => live.find((l) => l.el === el
 /** What is seen of a shape. A round one that is turned does not reach into its corners. */
 function boxOf(el: Element) {
   const r = el.getBoundingClientRect()
-  const shape = live.find((l) => l.el === el)?.shape
+  // The frame stands for a shape that is chosen alone.
+  const shape = el === frame ? alone() : shapeOf(el)
   if (shape?.kind !== 'oval') return r
   const a = (shape.angle * Math.PI) / 180
   const width = Math.hypot(shape.width * Math.cos(a), shape.height * Math.sin(a)) * view.view.scale
@@ -79,48 +85,28 @@ function boxOf(el: Element) {
   return { left: r.x + (r.width - width) / 2, top: r.y + (r.height - height) / 2, width, height }
 }
 
-/** Moving and resizing align to the same shapes: all that stay where they are. Ctrl or Cmd turns it off. */
-const align = () =>
+const alone = () => (selection.selected.length === 1 ? chosen()[0].shape : undefined)
+
+/** What holds for moving and resizing alike: the grid, and lines to all that stays where it is. Ctrl or Cmd is free. */
+const snapping = () => [
+  when((e) => gridOn && !e.ctrlKey && !e.metaKey, snapGrid({ x: GRID, y: GRID })),
   when(
     (e) => !e.ctrlKey && !e.metaKey,
-    guides({
-      box: boxOf,
-      targets: () => live.filter((l) => !l.el.classList.contains('selected')).map((l) => l.el),
-      along: () => selection.selected,
-      gaps: true,
-      onChange: drawGuides($('#lines')),
-    }),
-  )
+    guides({ box: boxOf, targets: () => selection.others, gaps: true, onChange: drawGuides($('#lines')) }),
+  ),
+]
+const GRID = 20
 
 function add(shape: Shape): Live {
   // Always there, so that undoing takes them back too.
   shape.locked ??= false
   shape.pivot ??= null
+  shape.group ??= null
   const el = document.createElement('div')
   el.className = `shape ${shape.kind}`
   el.ariaLabel = NAMES[shape.kind]
   board.append(el)
-  const item: Live = {
-    shape,
-    el,
-    drag: draggable(el, {
-      modifiers: [
-        when((e) => e.shiftKey, straight()),
-        align(),
-        together(() =>
-          chosen()
-            .filter((l) => l !== item)
-            .map((l) => l.drag),
-        ),
-      ],
-      onDragMove({ x, y }) {
-        Object.assign(shape, { x, y })
-        showFields()
-        putFrame()
-      },
-      onDragEnd: save,
-    }),
-  }
+  const item: Live = { shape, el }
   if (shape.kind === 'text') {
     const text = document.createElement('p')
     el.append(text)
@@ -143,7 +129,7 @@ function paint({ shape, el }: Live): void {
   Object.assign(el.style, {
     width: `${shape.width}px`,
     height: `${shape.height}px`,
-    // In this order, a draggable and a group read the position and the angle back from it.
+    // In this order, the frame reads the position and the angle back from it.
     transform: `translate3d(${shape.x}px, ${shape.y}px, 0) rotate(${shape.angle}deg)`,
   })
   el.style.setProperty('--color', shape.color)
@@ -153,7 +139,6 @@ function paint({ shape, el }: Live): void {
 }
 
 function remove(item: Live): void {
-  item.drag.destroy()
   item.el.remove()
   live = live.filter((l) => l !== item)
 }
@@ -161,11 +146,9 @@ function remove(item: Live): void {
 // History: the whole drawing after every change, as text.
 let past: string[] = []
 let future: string[] = []
-const state = () => JSON.stringify(live.map((l) => l.shape))
+const state = () => JSON.stringify({ shapes: live.map((l) => l.shape), groups })
 
 function save(): void {
-  // Those that moved along have not told anyone.
-  for (const l of chosen()) Object.assign(l.shape, l.drag.getPosition())
   const now = state()
   if (now === past.at(-1)) return
   past.push(now)
@@ -176,7 +159,8 @@ function save(): void {
 }
 
 function restore(text: string): void {
-  const shapes: Shape[] = JSON.parse(text)
+  const { shapes, groups: tree }: { shapes: Shape[]; groups: typeof groups } = JSON.parse(text)
+  groups = tree
   for (const l of live.filter((it) => !shapes.some((s) => s.id === it.shape.id))) remove(l)
   live = shapes.map((shape) => {
     const known = live.find((l) => l.shape.id === shape.id)
@@ -220,6 +204,7 @@ frame.innerHTML = [
 ]
   .map(([name, label]) => `<span class="${name}" aria-label="${label}"></span>`)
   .join('')
+frame.ariaLabel = 'What is chosen'
 board.append(frame)
 
 /** The pivot of several, which lasts as long as they are chosen. One shape keeps its own. */
@@ -235,17 +220,23 @@ function setPivot(to: Shape['pivot']): void {
 }
 
 const around = group(frame, {
-  items: () => selection.selected,
-  // Shapes are dragged by themselves, and take each other along.
-  drag: false,
+  selection,
+  drag: {
+    keyboard: { step: 1, largeStep: 10 },
+    modifiers: [when((e) => e.shiftKey, straight()), ...snapping()],
+  },
   resize: {
     edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
     minWidth: 8,
     minHeight: 8,
     aspectRatio: (e) => (e.shiftKey || chosen().some((l) => l.shape.locked)) && 'preserve',
     fromPivot: (e) => e.altKey || 'across',
-    modifiers: [align()],
+    // Pulled over to the other side, all of it is mirrored.
+    invert: 'reposition',
+    modifiers: snapping(),
   },
+  // Text only goes along, among others.
+  keepSize: (el) => selection.selected.length > 1 && shapeOf(el)?.kind === 'text',
   rotate: {
     handle: '.knob',
     pivotHandle: '.pivot',
@@ -256,15 +247,25 @@ const around = group(frame, {
     },
   },
   onGroupMove({ items }) {
-    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    for (const { item, x, y, width, height, angle } of items)
+      Object.assign(shapeOf(item)!, { x, y, width, height, angle })
     showFields()
   },
   onGroupEnd({ items }) {
-    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    for (const { item, x, y, width, height, angle } of items)
+      Object.assign(shapeOf(item)!, { x, y, width, height, angle })
     // The frame is still being let go of.
     queueMicrotask(save)
   },
 })
+
+for (const button of document.querySelectorAll<HTMLElement>('[data-arrange]'))
+  button.addEventListener('click', () => {
+    const how = button.dataset.arrange!
+    if (how === 'across') around.arrange(distribute('x'))
+    else if (how === 'down') around.arrange(distribute('y'))
+    else around.arrange(lineUp(how as 'left'))
+  })
 
 /** Around several that were turned it lies level again. */
 function putFrame(): void {
@@ -277,9 +278,60 @@ function putFrame(): void {
 function showSelection(): void {
   shared = null
   board.classList.toggle('several', selection.selected.length > 1)
+  $('#arrange').hidden = selection.units.length < 2
+  $<HTMLButtonElement>('[data-do=group]').disabled = selection.units.length < 2
+  $<HTMLButtonElement>('[data-do=ungroup]').disabled = !selection.units.some((u) => typeof u === 'number')
+  // What is outside of the group that was gone into steps back.
+  const inside =
+    selection.scope === null ? null : new Set(live.filter((l) => within(l.shape, selection.scope as number)))
+  for (const l of live) l.el.classList.toggle('apart', !!inside && !inside.has(l))
   putFrame()
   showLayers()
   showFields()
+}
+
+/** Whether a shape is in a group, however deep. */
+function within({ group: own }: Shape, id: number): boolean {
+  for (let up = own ?? null; up !== null; up = groups[up]) if (up === id) return true
+  return false
+}
+const depthOf = ({ group: own }: Shape) => {
+  let depth = 0
+  for (let up = own ?? null; up !== null; up = groups[up]) depth++
+  return depth
+}
+/** Give a shape or a group another parent. */
+function put(unit: object | string | number, into: number | null): void {
+  if (typeof unit === 'number') groups[unit] = into
+  else shapeOf(unit as Element)!.group = into
+}
+
+function groupUp(): void {
+  const { units, scope, selected } = selection
+  if (units.length < 2) return
+  const id = ids++
+  groups[id] = scope as number | null
+  for (const unit of units) put(unit, id)
+  // They come to lie together, where the uppermost was.
+  const all = new Set(selected)
+  const top = live.findLastIndex((l) => all.has(l.el))
+  const mine = live.filter((l) => all.has(l.el))
+  const rest = live.filter((l) => !all.has(l.el))
+  rest.splice(top + 1 - mine.length, 0, ...mine)
+  live = rest
+  for (const l of live) board.append(l.el)
+  selection.refresh()
+  save()
+}
+function ungroup(): void {
+  for (const id of selection.units.filter((u) => typeof u === 'number')) {
+    const up = groups[id]
+    for (const l of live) if (l.shape.group === id) l.shape.group = up
+    for (const inner of Object.keys(groups).map(Number)) if (groups[inner] === id) groups[inner] = up
+    delete groups[id]
+  }
+  selection.refresh()
+  save()
 }
 
 function showLayers(): void {
@@ -288,6 +340,7 @@ function showLayers(): void {
     row.dataset.id = String(l.shape.id)
     row.textContent = l.shape.text || NAMES[l.shape.kind]
     row.classList.toggle('on', l.el.classList.contains('selected'))
+    row.style.setProperty('--depth', String(depthOf(l.shape)))
     return row
   })
   layers.replaceChildren(...rows)
@@ -387,12 +440,27 @@ function erase(): void {
   save()
 }
 function duplicate(): void {
-  const copies = chosen().map(({ shape }) => add({ ...shape, id: ids++, x: shape.x + 20, y: shape.y + 20 }))
+  // Groups are copied along, and the copies lie where the originals do.
+  const twins = new Map<number, number>()
+  const twin = (id: number | null | undefined): number | null => {
+    if (id === null || id === undefined || id === selection.scope) return id ?? null
+    if (!twins.has(id)) {
+      twins.set(id, ids++)
+      groups[twins.get(id)!] = twin(groups[id])
+    }
+    return twins.get(id)!
+  }
+  const copies = chosen().map(({ shape }) =>
+    add({ ...shape, id: ids++, group: twin(shape.group), x: shape.x + 20, y: shape.y + 20 }),
+  )
   selection.select(copies.map((l) => l.el))
   save()
 }
 function nudge(x: number, y: number): void {
-  for (const l of chosen()) l.drag.setPosition(l.shape.x + x, l.shape.y + y)
+  for (const l of chosen()) {
+    Object.assign(l.shape, { x: l.shape.x + x, y: l.shape.y + y })
+    paint(l)
+  }
   save()
 }
 function fit(): void {
@@ -415,6 +483,13 @@ const ACTIONS: Record<string, () => void> = {
   redo,
   erase,
   duplicate,
+  group: groupUp,
+  ungroup,
+  grid() {
+    gridOn = !gridOn
+    $('[data-do=grid]').ariaPressed = String(gridOn)
+    stage.classList.toggle('lined', gridOn)
+  },
   fit,
   in: () => view.zoomTo(view.view.scale * 1.25),
   out: () => view.zoomTo(view.view.scale / 1.25),
@@ -437,9 +512,12 @@ addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return
   if (steps[e.key] && selection.selected.length && !target.closest('#layers')) nudge(...steps[e.key])
   else if (e.key === 'Delete' || e.key === 'Backspace') erase()
-  else if (e.key === 'Escape') selection.select([])
-  else if (main && e.key === 'z') (e.shiftKey ? redo : undo)()
+  else if (e.key === 'Escape') {
+    if (!selection.out()) selection.select([])
+  } else if (main && e.key === 'z') (e.shiftKey ? redo : undo)()
   else if (main && e.key === 'd') duplicate()
+  else if (main && e.key.toLowerCase() === 'g') (e.shiftKey ? ungroup : groupUp)()
+  else if (e.key === 'Enter' && !target.closest('button') && selection.into()) showSelection()
   else if (main && e.key === 'a') selection.select(live.map((l) => l.el))
   else return
   e.preventDefault()

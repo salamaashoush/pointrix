@@ -100,8 +100,21 @@ export interface PointrixOptions {
 const dirty = new Set<Pointrix>()
 let frame = 0
 
+const paints = new Set<() => void>()
+let updating = false
+
+/**
+ * Call a function once at the end of the frame in which things move, or in the next frame if none is running.
+ * Asking for a frame of your own from inside a callback would draw one frame late.
+ */
+export function nextPaint(draw: () => void): void {
+  paints.add(draw)
+  if (!updating) frame ||= requestAnimationFrame(runFrame)
+}
+
 function runFrame(): void {
   frame = 0
+  updating = true
   const pending = [...dirty]
   dirty.clear()
   for (const instance of pending) {
@@ -111,6 +124,10 @@ function runFrame(): void {
       reportError(e)
     }
   }
+  updating = false
+  const draws = [...paints]
+  paints.clear()
+  for (const draw of draws) safely(draw)
 }
 
 let limit = 0
@@ -583,6 +600,13 @@ export class Pointrix {
     // The event may still bubble to the element, or have been there already.
     claimed.add(e)
     if (this._pointers.some((p) => p.id === e.pointerId) || this._addPointer(e)) this._start(e)
+  }
+
+  /** Take a pointer that was pressed somewhere else as if it had been here, with the threshold and all. */
+  _adopt(e: PointerEvent): boolean {
+    if (this._active || !this._accepts(e)) return false
+    claimed.add(e)
+    return this._addPointer(e)
   }
 
   /**

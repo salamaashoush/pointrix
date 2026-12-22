@@ -761,6 +761,8 @@ export class Sortable extends Pointrix {
     const { oldIndex, newIndex: ownIndex, items: own } = this._result(s)
     if (oldIndex < 0) cancelled = true
     const target = !cancelled && s.target?._enabled ? s.target : null
+    // Something may have gone from there a moment ago, which is only told later.
+    if (target) target._itemsCache = null
     const { dragClass = 'sortable-dragging', handle } = this._list
     const label = this._labelOf(item, s.from)
     const before = this._list.rectChecker ? null : item.getBoundingClientRect()

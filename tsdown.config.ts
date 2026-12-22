@@ -56,6 +56,7 @@ export default defineConfig({
     'pointrix-select': 'src/select.ts',
     'pointrix-canvas': 'src/canvas.ts',
     'pointrix-group': 'src/group.ts',
+    'pointrix-arrange': 'src/arrange.ts',
     'pointrix-virtual': 'src/virtual.ts',
     'pointrix-native': 'src/native.ts',
     'pointrix-gamepad': 'src/gamepad.ts',

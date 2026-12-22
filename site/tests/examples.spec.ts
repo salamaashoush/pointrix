@@ -150,6 +150,72 @@ test.describe('design tool', () => {
     await expect(page.locator('#pivot')).toHaveAttribute('aria-pressed', 'false')
   })
 
+  test('groups stay together, open with a double click, and are undone', async ({ page }) => {
+    const [ball, card, words] = [5, 6, 3].map((i) => shape(page, i))
+    const on = async () => await page.locator('.shape.selected').count()
+    await ball.click()
+    await expect(page.getByRole('button', { name: 'Group', exact: true })).toBeDisabled()
+    await card.click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Control+g')
+    await words.click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Control+g')
+    // Grouping changes the order of the layers, so they are found by what they are from here on.
+    const [round, square] = [page.locator('.shape.oval').last(), page.locator('.shape.box').last()]
+    await page.mouse.click(1250, 760)
+    expect(await on()).toBe(0)
+    await round.click()
+    expect(await on()).toBe(3)
+    const gap = async () => {
+      const [a, b] = [(await round.boundingBox())!, (await square.boundingBox())!]
+      return [b.x - a.x, b.y - a.y].map(Math.round)
+    }
+    const before = await gap()
+    await page.getByRole('button', { name: 'Grid' }).click()
+    const [x, y] = await middle(square)
+    await pull(page, [x, y], [x + 47, y + 71])
+    expect(await gap()).toEqual(before)
+    await round.dblclick()
+    expect(await on()).toBe(2)
+    await round.dblclick()
+    expect(await on()).toBe(1)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    expect(await on()).toBe(3)
+    await page.keyboard.press('Control+Shift+g')
+    await page.mouse.click(1250, 760)
+    await round.click()
+    expect(await on()).toBe(2)
+    await page.keyboard.press('Control+z')
+    await page.mouse.click(1250, 760)
+    await round.click()
+    expect(await on()).toBe(3)
+    // A copy is a group of its own.
+    await page.keyboard.press('Control+d')
+    await expect(page.locator('.shape')).toHaveCount(10)
+    expect(await on()).toBe(3)
+    await page.mouse.click(1250, 760)
+    await page.locator('.shape.oval').last().click()
+    expect(await on()).toBe(3)
+  })
+
+  test('lines up and spreads out several, and undoes it', async ({ page }) => {
+    const all = [5, 6, 2].map((i) => shape(page, i))
+    await expect(page.locator('#arrange')).toBeHidden()
+    await all[0].click()
+    for (const other of all.slice(1)) await other.click({ modifiers: ['Shift'] })
+    const boxes = () => Promise.all(all.map(async (s) => (await s.boundingBox())!))
+    const before = await boxes()
+    await page.getByRole('button', { name: 'Align right' }).click()
+    const right = (await boxes()).map((b) => b.x + b.width)
+    for (const r of right) expect(r).toBeCloseTo(Math.max(...before.map((b) => b.x + b.width)), 0)
+    await page.keyboard.press('Control+z')
+    for (const [i, b] of (await boxes()).entries()) expect(b.x).toBeCloseTo(before[i].x, 0)
+    await page.getByRole('button', { name: 'Spread out across' }).click()
+    const sorted = (await boxes()).sort((a, b) => a.x - b.x)
+    const gaps = [sorted[1].x - sorted[0].x - sorted[0].width, sorted[2].x - sorted[1].x - sorted[1].width]
+    expect(gaps[0]).toBeCloseTo(gaps[1], 0)
+  })
+
   test('resizes several at once, and undoes it', async ({ page }) => {
     const [a, b] = [shape(page, 5), shape(page, 6)]
     await a.click()
@@ -501,41 +567,35 @@ test.describe('photo crop', () => {
     return f
   }
 
-  test('the frame keeps its ratio and stays inside, from every handle', async ({ page }) => {
-    for (const [name, ratio] of [
-      ['16:9', 16 / 9],
-      ['4:5', 0.8],
-    ] as const) {
-      await page.locator(`[value="${name}"]`).check({ force: true })
-      for (const grip of [
-        '.top.left',
-        '.top.right',
-        '.bottom.right',
-        '.bottom.left',
-        '.side.top',
-        '.side.right',
-        '.side.bottom',
-        '.side.left',
-      ]) {
-        const [x, y] = await middle(page.locator(`#frame ${grip}`))
-        const out = [
-          grip.includes('left') ? -900 : grip.includes('right') ? 900 : 0,
-          grip.includes('top') ? -900 : grip.includes('bottom') ? 900 : 0,
-        ]
-        // Far out, and a good way back in.
-        for (const by of [1, -0.12]) {
-          await page.mouse.move(x, y)
-          await page.mouse.down()
-          await page.mouse.move(x + out[0] * by, y + out[1] * by, { steps: 6 })
-          await frames(page)
-          const f = await inside(page)
-          expect(f.width / f.height).toBeCloseTo(ratio, 1)
-          await page.keyboard.press('Escape')
-          await page.mouse.up()
+  for (const [name, ratio] of [
+    ['16:9', 16 / 9],
+    ['4:5', 0.8],
+  ] as const)
+    for (const [kind, grips] of [
+      ['corner', ['.top.left', '.top.right', '.bottom.right', '.bottom.left']],
+      ['side', ['.side.top', '.side.right', '.side.bottom', '.side.left']],
+    ] as const)
+      test(`the frame keeps ${name} and stays inside, from every ${kind}`, async ({ page }) => {
+        await page.locator(`[value="${name}"]`).check({ force: true })
+        for (const grip of grips) {
+          const [x, y] = await middle(page.locator(`#frame ${grip}`))
+          const out = [
+            grip.includes('left') ? -900 : grip.includes('right') ? 900 : 0,
+            grip.includes('top') ? -900 : grip.includes('bottom') ? 900 : 0,
+          ]
+          // Far out, and a good way back in.
+          for (const by of [1, -0.12]) {
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + out[0] * by, y + out[1] * by, { steps: 6 })
+            await frames(page)
+            const f = await inside(page)
+            expect(f.width / f.height).toBeCloseTo(ratio, 1)
+            await page.keyboard.press('Escape')
+            await page.mouse.up()
+          }
         }
-      }
-    }
-  })
+      })
 
   test('straightens, and the result has no empty corner', async ({ page }) => {
     await page.locator('#dial').focus()
