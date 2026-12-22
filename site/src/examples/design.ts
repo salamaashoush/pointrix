@@ -2,6 +2,7 @@
 import {
   draggable,
   dropzone,
+  group,
   guides,
   overlay,
   resizable,
@@ -97,7 +98,10 @@ function add(shape: Shape): Live {
             .map((l) => l.drag),
         ),
       ],
-      onDragMove: read,
+      onDragMove() {
+        read()
+        around.refresh()
+      },
       onDragEnd: save,
     }),
     size: resizable(el, {
@@ -183,6 +187,7 @@ function restore(text: string): void {
   })
   for (const l of live) board.append(l.el)
   selection.select(selection.selected.filter((el) => el.isConnected))
+  around.refresh()
   showLayers()
   showFields()
 }
@@ -212,6 +217,29 @@ handles.innerHTML = [
   .join('')
 let held: Live | undefined
 
+// Several get a frame around them, which resizes and turns them as one.
+const frame = document.createElement('div')
+frame.className = 'handles around'
+frame.innerHTML = handles.innerHTML
+board.append(frame)
+const around = group(frame, {
+  items: () => (selection.selected.length > 1 ? selection.selected : []),
+  // They are dragged by themselves, and take each other along.
+  drag: false,
+  resize: {
+    edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
+    minWidth: 8,
+    minHeight: 8,
+    aspectRatio: (e) => e.shiftKey && 'preserve',
+    fromPivot: (e) => e.altKey,
+  },
+  rotate: { handle: '.knob', snap: (e) => (e.shiftKey ? 15 : undefined) },
+  onGroupEnd({ items }) {
+    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    save()
+  },
+})
+
 function showSelection(): void {
   const all = chosen()
   const one = all.length === 1 ? all[0] : undefined
@@ -225,6 +253,7 @@ function showSelection(): void {
     }
     held = one
   }
+  around.refresh()
   showLayers()
   showFields()
 }

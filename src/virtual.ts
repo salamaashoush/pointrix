@@ -262,7 +262,9 @@ export class VirtualSortable extends Pointrix {
     let high = this._count
     while (low < high) {
       const half = (low + high) >> 1
-      if ((s.starts(half) + s.starts(half + 1) - gap) / 2 < middle) low = half + 1
+      // Level with a row is in its place, from either side.
+      const slack = half > s.from ? 0.5 : -0.5
+      if ((s.starts(half) + s.starts(half + 1) - gap) / 2 < middle + slack) low = half + 1
       else high = half
     }
     this._setTo(low > s.from ? low - 1 : low)

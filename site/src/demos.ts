@@ -17,6 +17,7 @@ import {
   sortable,
 } from 'pointrix'
 import type { DragOptions, Draggable, Modifier } from 'pointrix'
+import { BLOCKS } from './blocks'
 import { copyButton, paint } from './code'
 
 const html = (root: HTMLElement, source: string) => {
@@ -412,6 +413,7 @@ const DEMOS: Record<string, (root: HTMLElement) => void> = {
   select,
   viewport: pan,
   canvas: circles,
+  ...BLOCKS,
 }
 
 export function mountDemos(): void {

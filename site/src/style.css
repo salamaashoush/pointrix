@@ -887,6 +887,280 @@ pre.shiki {
   outline-offset: 4px;
 }
 
+/* The building blocks */
+.stage.phone {
+  height: 340px;
+  overflow: hidden;
+  background: linear-gradient(#bfe1ff, #8fc7ff 45%, #ffe2a6 45%, #ffcf70);
+}
+.phone .place {
+  margin: 24px;
+  color: #0c0c0f;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.phone small {
+  display: block;
+  font-size: 15px;
+  font-weight: 450;
+  letter-spacing: 0;
+}
+.drawer {
+  position: absolute;
+  inset: 70px 12px auto;
+  height: 400px;
+  padding: 0 20px;
+  border-radius: 24px;
+  background: light-dark(#fff, #222228);
+  box-shadow: 0 -10px 30px -12px #0c0c0f40;
+}
+.pull {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  margin: 0 -20px;
+  border-radius: 24px;
+  cursor: grab;
+}
+.pull::before {
+  content: '';
+  width: 44px;
+  height: 5px;
+  border-radius: 9px;
+  background: var(--quiet);
+}
+.drawer ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.drawer li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15.5px;
+}
+.track svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: light-dark(#d4d4dc, #33333b);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.bead,
+.marble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #ff9c80, var(--red) 45%, #c92c06);
+  box-shadow: 0 12px 20px -8px #0c0c0f73;
+}
+.track output,
+.dials output {
+  position: absolute;
+  right: 20px;
+  bottom: 14px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.maze i {
+  position: absolute;
+  border-radius: 5px;
+  background: var(--text);
+}
+.marble {
+  left: 12px;
+  top: 12px;
+  width: 36px;
+  height: 36px;
+  background: radial-gradient(circle at 35% 28%, #9aa8ff, var(--cobalt) 45%, #1628b0);
+}
+.goal {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 44px;
+  height: 44px;
+  border: 3px dashed var(--quiet);
+  border-radius: 50%;
+}
+.won .goal {
+  border: 3px solid #1f9d63;
+  background: #1f9d6355;
+}
+.stage.dials {
+  display: grid;
+  place-items: center;
+}
+.dial-face {
+  position: relative;
+  width: 180px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(light-dark(#fff, #34343c), light-dark(#dcdce2, #1b1b20));
+  box-shadow: 0 24px 40px -18px #0c0c0f80;
+}
+.dial-face::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 4px);
+  top: 16px;
+  width: 8px;
+  height: 40px;
+  border-radius: 9px;
+  background: var(--red);
+}
+.stage.panes {
+  display: flex;
+}
+.pane {
+  position: relative;
+  width: 200px;
+  flex: none;
+  padding: 18px;
+  border-right: 1px solid var(--line);
+}
+.panes .rest {
+  flex: 1;
+  padding: 18px;
+}
+.panes p {
+  margin: 8px 0 0;
+  color: var(--quiet);
+  font-size: 15px;
+}
+.divider {
+  position: absolute;
+  right: -13px;
+  top: 0;
+  bottom: 0;
+  width: 26px;
+  display: grid;
+  place-items: center;
+  outline: none;
+}
+.divider::before {
+  content: '';
+  width: 5px;
+  height: 44px;
+  border-radius: 9px;
+  background: var(--quiet);
+}
+.divider:focus-visible::before {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+.several .tile.selected {
+  outline: none;
+}
+.around {
+  pointer-events: none;
+  outline: 1.5px solid var(--link);
+}
+.around span {
+  pointer-events: auto;
+}
+.around .turner {
+  top: -34px;
+}
+.around .turner::after {
+  height: 19px;
+  background: var(--link);
+}
+.window-of-rows {
+  height: 340px;
+  overflow: auto;
+}
+.window-of-rows .all {
+  position: relative;
+  margin: 8px;
+}
+.song {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 13px;
+  background: light-dark(#fff, #222228);
+  font-size: 15.5px;
+  font-weight: 500;
+}
+.song::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.song.sortable-dragging {
+  opacity: 0.3;
+}
+.demo > .window-of-rows + output {
+  display: block;
+  margin: 12px 8px 0;
+  font: 13px var(--mono);
+  color: var(--quiet);
+}
+.stage.basket {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+  outline: 2px dashed var(--line);
+  outline-offset: -10px;
+}
+.basket b {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.basket p {
+  margin: 4px 0 0;
+  color: var(--quiet);
+  font-size: 15px;
+}
+.basket.waiting {
+  outline-color: var(--link);
+}
+.basket.over {
+  background: light-dark(#e2e6ff, #1d2347);
+}
+.basket:focus-visible {
+  outline: 2px solid var(--link);
+}
+.basket ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-height: 130px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+.basket img {
+  display: block;
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
 /* Pictures of the examples */
 .show {
   position: relative;

@@ -7,6 +7,8 @@ async function centre(of: Locator) {
 }
 async function carry(page: Page, what: Locator, to: Locator) {
   await what.scrollIntoViewIfNeeded()
+  // Cards still move a little as they come into view.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   const [x, y] = await centre(what)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -213,4 +215,86 @@ test('tabs and search work from the keyboard', async ({ page }) => {
   await expect(page.locator('.search a').first()).toContainText('Grids and swapping')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/docs\/sortable\/#grids-and-swapping$/)
+})
+
+test.describe('building blocks', () => {
+  test.beforeEach(({ page }) => page.setViewportSize({ width: 1280, height: 900 }))
+
+  test('the bead goes along the line, and the marble around the walls', async ({ page }) => {
+    await page.goto('docs/recipes/')
+    const bead = page.locator('.bead')
+    await expect(bead).toHaveAttribute('aria-valuenow', '20')
+    await bead.scrollIntoViewIfNeeded()
+    const [x, y] = await centre(bead)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 600, y, { steps: 20 })
+    await page.mouse.up()
+    await expect(bead).toHaveAttribute('aria-valuenow', '100')
+
+    const maze = page.locator('.maze')
+    await maze.scrollIntoViewIfNeeded()
+    const r = (await maze.boundingBox())!
+    await page.mouse.move(...(await centre(maze.locator('.marble'))))
+    await page.mouse.down()
+    for (const [sx, sy] of [
+      [0.7, 0.1],
+      [0.7, 0.38],
+      [0.3, 0.38],
+      [0.3, 0.62],
+      [0.8, 0.62],
+      [0.9, 0.93],
+    ]) {
+      await page.mouse.move(r.x + r.width * sx, r.y + r.height * sy, { steps: 10 })
+      // Movement within one frame would count as a straight line through a wall.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    }
+    await expect(maze).toHaveClass(/won/)
+    await page.mouse.up()
+  })
+
+  test('the sheet, the dial and the panes work with keys', async ({ page }) => {
+    await page.goto('docs/recipes/')
+    const top = () => page.locator('.drawer').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42)
+    expect(await top()).toBe(150)
+    await page.locator('.drawer').focus()
+    for (const key of ['Space', 'ArrowUp', 'Space']) await page.keyboard.press(key)
+    await expect.poll(top).toBe(0)
+    const dial = page.locator('.dial-face')
+    await dial.focus()
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
+    await expect(dial).toHaveAttribute('aria-valuenow', '10')
+    await page.locator('.divider').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    expect(await page.locator('.pane').evaluate((el: HTMLElement) => el.offsetWidth)).toBe(250)
+  })
+
+  test('ten thousand rows sort, and pictures come in', async ({ page }) => {
+    await page.goto('docs/virtual/')
+    const song = (i: number) => page.locator(`.song[data-index="${i}"]:not(.pointrix-overlay)`)
+    await page.locator('.window-of-rows').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await carry(page, song(1), song(4))
+    await expect(page.locator('.window-of-rows + output')).toHaveText('From 2 to 5')
+    await expect(song(4)).toHaveText('Song 2')
+    await page.goto('docs/native/')
+    const picker = page.waitForEvent('filechooser')
+    await page.locator('.basket').click()
+    await (await picker).setFiles(['site/public/og.png'])
+    await expect(page.locator('.basket img')).toHaveCount(1)
+    await expect(page.locator('.basket b')).toHaveText('1 here')
+  })
+
+  test('the frame turns what is chosen', async ({ page }) => {
+    await page.goto('docs/group/')
+    const demo = page.locator('[data-demo=group]')
+    await demo.locator('.turner').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    const angle = (i: number) =>
+      demo
+        .locator('.tile')
+        .nth(i)
+        .evaluate((el: HTMLElement) => /rotate\((\S+)deg/.exec(el.style.transform)?.[1])
+    expect(await angle(1)).toBe('45')
+    expect(await angle(0)).toBeUndefined()
+  })
 })

@@ -58,6 +58,8 @@ for (const el of document.querySelectorAll('.shape')) {
 
 Pressing one of several that are chosen keeps all of them, so the drag can begin. A click without a drag then leaves only that one.
 
+To resize and turn them together as well, put [a frame around them](group.md).
+
 ## Alignment lines
 
 `guides` aligns edges and centres with those of other elements, for `draggable` and `resizable`. It tells you the lines, and you draw them:

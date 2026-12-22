@@ -23,6 +23,7 @@ It takes [the options every interaction has](getting-started.md#options-every-in
 | ------------- | --------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------- |
 | `handle`      | `string \| HTMLElement`                 |            | What turns it. Without one, all of the element does.                                                |
 | `snap`        | `number \| (event) => number`           |            | Stop at multiples of this many degrees. A function can decide by the event.                         |
+| `min` / `max` | `number`                                |            | The smallest and the largest angle, as for a dial                                                   |
 | `pivot`       | `{x, y}`                                | the centre | What it turns around, as shares of its size. `{ x: 0, y: 1 }` is the bottom left corner.            |
 | `pivotHandle` | `string \| HTMLElement`                 |            | What moves the pivot                                                                                |
 | `pivotSnap`   | `number`                                | `8`        | How near, in pixels, the pivot jumps to corners, sides and the centre. 0 turns it off.              |

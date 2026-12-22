@@ -11,9 +11,9 @@ export const SITE = 'https://salamaashoush.github.io/pointrix/'
 const REPO = 'https://github.com/salamaashoush/pointrix'
 
 const SECTIONS: Array<[title: string, pages: string[]]> = [
-  ['Start', ['getting-started', 'frameworks', 'upgrading']],
-  ['Interactions', ['draggable', 'dropzone', 'sortable', 'resizable', 'rotatable', 'gesturable']],
-  ['Editors', ['selectable', 'viewport', 'canvas']],
+  ['Start', ['getting-started', 'recipes', 'frameworks', 'upgrading']],
+  ['Interactions', ['draggable', 'dropzone', 'sortable', 'virtual', 'native', 'resizable', 'rotatable', 'gesturable']],
+  ['Editors', ['selectable', 'group', 'viewport', 'canvas']],
   ['More', ['overlay', 'modifiers', 'instances', 'accessibility']],
   ['Background', ['performance', 'comparison']],
 ]

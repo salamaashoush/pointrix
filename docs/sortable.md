@@ -122,6 +122,10 @@ sortable('#puzzle', { axis: 'xy', swap: true })
 
 <!-- demo: puzzle -->
 
+## Thousands of items
+
+Lists that keep only the rows in view in the page have [a sortable of their own](virtual.md).
+
 ## With a framework
 
 Set `updateDOM: false` when state renders the list. pointrix animates and reports the new order, and your framework moves the elements. See [frameworks](frameworks.md).

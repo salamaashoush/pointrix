@@ -1,6 +1,6 @@
 ---
 title: Modifiers
-description: Small steps that change where an element goes: snap, restrict, scroll.
+description: Small steps that change where an element goes: snap, align, follow a line, stop at walls.
 ---
 
 # Modifiers
@@ -80,6 +80,32 @@ Align edges and centres with those of other elements, while dragging or resizing
 
 Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-them-together).
 
+### `along({ path, onProgress? })`
+
+Keep the element on a line. `path` is an SVG shape on the page, whose line the centre of the element follows, or path data or a function from 0 to 1, which give positions. `onProgress` gets how far along it is, from 0 to 1. [Try it](recipes.md#a-slider-on-any-line).
+
+`place(draggable, progress)` on what it returns puts an element there.
+
+### `solid({ obstacles, gap?, onHit? })`
+
+Elements that cannot be passed. They are measured at every start, as boxes that are not turned. Not for resizing. [Try it](recipes.md#walls).
+
+### `spring({ stiffness?, damping? })`
+
+Trail behind the pointer, by default with 180 and 16. Put limits before it, and nothing after. Not for resizing. [Try it](recipes.md#on-a-spring).
+
+### `stops({ x?, y?, reach?, onStop? })`
+
+Come to rest at one of a few positions. `reach` is how many seconds ahead a throw counts (default 0.2). `onStop` gets the places in the lists. [Try it](recipes.md#a-sheet-that-rests-in-a-few-places).
+
+### `straight({ angle? })`
+
+Move only in directions that are a multiple of `angle` degrees (default 90) from the start.
+
+### `when(test, modifier)`
+
+Run a modifier only while a test holds: `when((e) => !e.altKey, snapGrid({ x: 20, y: 20 }))`.
+
 ### `atEnd(modifier)`
 
 Let the element move freely and run a modifier only on release: `atEnd(snapGrid({ x: 20, y: 20 }))`.
@@ -102,4 +128,4 @@ const halfSpeed: Modifier = {
 
 `onStart` is the place for measuring once, and `onEnd` for a last correction when it is let go. What `onEnd` changes is animated for a draggable.
 
-The context has `position`, `startPosition`, `velocity`, `delta`, `pointer` and `element`, and for a resize `size`, `startSize` and `edges`.
+The context has `position`, `startPosition`, `velocity`, `delta`, `pointer`, `element` and `event`, and for a resize `size`, `startSize`, `edges`, `anchor` for what stays in place, and `ratio`. `again()` runs all of them once more in the next frame, for something that goes on while the pointer rests.

@@ -21,6 +21,9 @@ export interface RotateEvent extends InteractionEvent {
 export interface RotateOptions extends PointrixOptions {
   /** What turns it: a selector, or an element inside. Default: all of the element. */
   handle?: string | HTMLElement
+  /** The smallest and the largest angle, as for a dial. */
+  min?: number
+  max?: number
   /** Stop at multiples of this many degrees. A function can decide by the event, such as only with Shift. */
   snap?: number | ((event: InteractionEvent) => number | undefined)
   /**
@@ -182,7 +185,7 @@ export class Rotatable extends Pointrix {
     this._last = now
     const by = typeof snap === 'function' ? snap(e) : snap
     const angle = this._from + this._turned * this._way
-    this._write(by ? Math.round(angle / by) * by : angle)
+    this._write(this._limit(by ? Math.round(angle / by) * by : angle))
     onRotateMove?.(this._toRotateEvent(e))
   }
 
@@ -200,6 +203,11 @@ export class Rotatable extends Pointrix {
     this._unsteady?.()
     this._unsteady = undefined
     ;(pivoting ? onPivotEnd : onRotateEnd)?.(this._toRotateEvent(e))
+  }
+
+  _limit(angle: number): number {
+    const { min = -Infinity, max = Infinity } = this._rotate
+    return clamp(angle, min, max)
   }
 
   _write(angle: number): void {
@@ -256,7 +264,7 @@ export class Rotatable extends Pointrix {
       onPivotMove?.(this._toRotateEvent(this._event))
     } else {
       // Right and down go clockwise.
-      this._write(this._from + (x + y) * (e.shiftKey ? largeStep : step))
+      this._write(this._limit(this._from + (x + y) * (e.shiftKey ? largeStep : step)))
       onRotateMove?.(this._toRotateEvent(this._event))
     }
     this.release()

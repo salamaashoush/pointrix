@@ -58,17 +58,33 @@ test.describe('design tool', () => {
     const box = shape(page, 6)
     await pull(page, await middle(box), [900, 520])
     const before = await middle(box)
-    await pull(page, await middle(page.locator('.knob')), [before[0] + 200, before[1]])
+    await pull(page, await middle(page.locator('.shape .knob')), [before[0] + 200, before[1]])
     await expect(field(page, 'angle')).toHaveValue('90')
     const turned = await middle(box)
     expect(Math.hypot(turned[0] - before[0], turned[1] - before[1])).toBeLessThan(1.5)
     await page.keyboard.down('Alt')
-    const [x, y] = await middle(page.locator('.handles .s.e'))
+    const [x, y] = await middle(page.locator('.shape .s.e'))
     await pull(page, [x, y], [x - 30, y + 40])
     await page.keyboard.up('Alt')
     const grown = await middle(box)
     expect(Math.hypot(grown[0] - before[0], grown[1] - before[1])).toBeLessThan(1.5)
     expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(190)
+  })
+
+  test('resizes several at once, and undoes it', async ({ page }) => {
+    const [a, b] = [shape(page, 5), shape(page, 6)]
+    await a.click()
+    await b.click({ modifiers: ['Shift'] })
+    const [before, other] = [(await a.boundingBox())!, (await b.boundingBox())!]
+    const [x, y] = await middle(page.locator('.around .s.e'))
+    await pull(page, [x, y], [x - 60, y + 100])
+    const [now, then] = [(await a.boundingBox())!, (await b.boundingBox())!]
+    expect(now.width).toBeLessThan(before.width - 20)
+    expect(then.height).toBeGreaterThan(other.height + 20)
+    expect(then.width / other.width).toBeCloseTo(now.width / before.width, 1)
+    await page.keyboard.press('Control+z')
+    expect((await a.boundingBox())!.width).toBeCloseTo(before.width, 0)
+    expect((await b.boundingBox())!.height).toBeCloseTo(other.height, 0)
   })
 
   test('keeps proportions with the lock and with Shift', async ({ page }) => {
@@ -83,7 +99,7 @@ test.describe('design tool', () => {
       return w / h
     }
     const grow = async () => {
-      const [x, y] = await middle(page.locator('.handles .s.e'))
+      const [x, y] = await middle(page.locator('.shape .s.e'))
       await pull(page, [x, y], [x + 60, y + 10])
     }
     await page.keyboard.down('Shift')
@@ -105,10 +121,10 @@ test.describe('design tool', () => {
   test('turns with the knob, and resizes what is turned', async ({ page }) => {
     await expect(field(page, 'angle')).toHaveValue('-18')
     const [cx, cy] = await middle(shape(page, 2))
-    await pull(page, await middle(page.locator('.knob')), [cx + 60, cy - 60], [cx + 90, cy])
+    await pull(page, await middle(page.locator('.shape .knob')), [cx + 60, cy - 60], [cx + 90, cy])
     await expect(field(page, 'angle')).toHaveValue('90')
     const width = Number(await field(page, 'width').inputValue())
-    const corner = page.locator('.handles .s.e')
+    const corner = page.locator('.shape .s.e')
     const [x, y] = await middle(corner)
     await pull(page, [x, y], [x, y + 60])
     expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(width + 30)
