@@ -141,7 +141,10 @@ void main() {
 
 export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
-  if (!gl) {
+  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  const renderer = String(gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  // Without a graphics card the page itself would pay for every frame. A picture of the same takes its place.
+  if (!gl || /swiftshader|llvmpipe|softpipe|software/i.test(renderer)) {
     stage.classList.add('no-webgl')
     return
   }
@@ -227,15 +230,11 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   let share = COARSE
   let timed = false
   let slow = 0
-  // Without a graphics card the page itself pays for every frame, so it only draws when something is dragged.
-  const info = gl.getExtension('WEBGL_debug_renderer_info')
-  const software = /swiftshader|llvmpipe|software/i.test(
-    String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
-  )
-  let still = prefersReducedMotion() || software
+  let still = prefersReducedMotion()
   let frame = 0
   let last = 0
   let visible = true
+  let stopped = false
 
   function measure(): void {
     const first = !width
@@ -255,7 +254,7 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   }
 
   function wake(): void {
-    if (visible) frame ||= requestAnimationFrame(tick)
+    if (visible && !stopped) frame ||= requestAnimationFrame(tick)
   }
 
   const matrix = new Float32Array(N * 9)
@@ -335,7 +334,17 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
       const from = performance.now()
       gl!.drawArrays(gl!.TRIANGLES, 0, 3)
       wait()
-      const fits = COARSE * Math.sqrt(8 / Math.max(performance.now() - from, 0.1))
+      const took = performance.now() - from
+      if (took > 40) {
+        // Not every browser says that it has no graphics card.
+        stage.classList.add('no-webgl')
+        drag.destroy()
+        canvas.remove()
+        stopped = true
+        return
+      }
+      stage.classList.add('drawn')
+      const fits = COARSE * Math.sqrt(8 / Math.max(took, 0.1))
       if (fits < COARSE) still = true
       share = Math.max(0.15, Math.min(1, fits))
       last = 0

@@ -267,6 +267,27 @@ input {
 .no-webgl .grab {
   opacity: 0;
 }
+.no-webgl {
+  background: url('/hero/wide-light.jpg') center / cover;
+}
+@media (prefers-color-scheme: dark) {
+  .no-webgl {
+    background-image: url('/hero/wide-dark.jpg');
+  }
+}
+@media (max-width: 900px) {
+  .no-webgl {
+    background: url('/hero/tall-light.jpg') top / cover;
+  }
+}
+@media (max-width: 900px) and (prefers-color-scheme: dark) {
+  .no-webgl {
+    background-image: url('/hero/tall-dark.jpg');
+  }
+}
+.no-webgl canvas {
+  display: none;
+}
 .readout {
   position: absolute;
   right: var(--edge);

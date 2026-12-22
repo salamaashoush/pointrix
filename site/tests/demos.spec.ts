@@ -35,7 +35,9 @@ async function hue(page: Page, x: number, y: number) {
 async function ball(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('')
-  test.skip((await page.locator('.hero.no-webgl').count()) > 0, 'no WebGL here')
+  const drawn = page.locator('.hero:is(.drawn, .no-webgl)')
+  await expect(drawn).toBeAttached({ timeout: 15_000 })
+  test.skip(/no-webgl/.test((await drawn.getAttribute('class')) ?? ''), 'no graphics card here')
   const { width, height } = (await page.locator('.hero canvas').boundingBox())!
   const wide = width > 900
   const from = [width * (wide ? 0.79 : 0.21), height * (wide ? 0.23 : 0.17)] as const
