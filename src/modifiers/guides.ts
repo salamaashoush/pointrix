@@ -3,6 +3,7 @@ import type { ActiveEdges, Modifier, Point } from '../types'
 
 /** Which places of a box can align, as shares of its length. */
 const ALL = [0, 0.5, 1]
+const ENDS = [0, 1]
 const LOW = [0]
 const HIGH = [1]
 
@@ -33,6 +34,8 @@ export interface GuidesOptions {
    * is turned goes by its corners, where nothing is seen.
    */
   box?: (element: Element) => { left: number; top: number; width: number; height: number }
+  /** Align the middles as well (default true). False is for things that only meet at their ends, such as clips. */
+  centers?: boolean
   /** How near, in pixels of the screen (default 6). */
   range?: number
   /** The lines to draw. Empty when there are none, and at the end. */
@@ -139,7 +142,15 @@ function evenGaps(boxes: DOMRect[], axis: 'x' | 'y', at: number, length: number,
  * resizing. Turned elements align by the box around them when they are
  * dragged, and by the corner or the side that is pulled when they are resized.
  */
-export function guides({ targets, along, gaps, box: measure, range = 6, onChange }: GuidesOptions): Modifier {
+export function guides({
+  targets,
+  along,
+  gaps,
+  centers = true,
+  box: measure,
+  range = 6,
+  onChange,
+}: GuidesOptions): Modifier {
   const boxOf = (el: Element): DOMRect => {
     const r = measure?.(el)
     return r ? new DOMRect(r.left, r.top, r.width, r.height) : el.getBoundingClientRect()
@@ -261,8 +272,11 @@ export function guides({ targets, along, gaps, box: measure, range = 6, onChange
         if (el === element || element.contains(el)) continue
         const box = boxOf(el)
         if (gaps) boxes.push(box)
-        lines.x.push({ at: box.left, box }, { at: box.left + box.width / 2, box }, { at: box.right, box })
-        lines.y.push({ at: box.top, box }, { at: box.top + box.height / 2, box }, { at: box.bottom, box })
+        lines.x.push({ at: box.left, box }, { at: box.right, box })
+        lines.y.push({ at: box.top, box }, { at: box.bottom, box })
+        if (!centers) continue
+        lines.x.push({ at: box.left + box.width / 2, box })
+        lines.y.push({ at: box.top + box.height / 2, box })
       }
       // Sorted once, so that a move looks at a few of them and not at all.
       for (const axis of ['x', 'y'] as const) lines[axis].sort((a, b) => a.at - b.at)
@@ -294,7 +308,7 @@ export function guides({ targets, along, gaps, box: measure, range = 6, onChange
         const at = across ? left : top
         const length = across ? width : height
         // While resizing only the edge that is pulled can align.
-        const own = edges ? (low ? LOW : HIGH) : ALL
+        const own = edges ? (low ? LOW : HIGH) : centers ? ALL : ENDS
         let by = Infinity
         for (const share of own) {
           const to = toNearest(lines[axis], at + length * share)

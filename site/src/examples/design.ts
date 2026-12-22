@@ -457,4 +457,17 @@ const start: Array<Omit<Shape, 'id'>> = [
 for (const shape of start) add({ ...shape, id: ids++ })
 past = [state()]
 selection.select([live[2].el])
-fit()
+
+// The styles can come later than this script, and windows change their size. It fits until someone takes over.
+const fitting = new ResizeObserver(fit)
+fitting.observe(stage)
+const taken = new AbortController()
+for (const type of ['pointerdown', 'wheel', 'keydown'])
+  addEventListener(
+    type,
+    () => {
+      fitting.disconnect()
+      taken.abort()
+    },
+    { capture: true, passive: true, signal: taken.signal },
+  )

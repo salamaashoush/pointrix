@@ -318,7 +318,9 @@ input {
   box-shadow: 0 22px 40px -14px #0c0c0f73 !important;
 }
 .todo .sortable-dragging:not(.pointrix-overlay) {
-  opacity: 0.35;
+  background: none;
+  color: var(--quiet);
+  box-shadow: inset 0 0 0 1.5px var(--line);
 }
 /* What the cursor shows, as it is written. */
 .says {
@@ -1138,7 +1140,7 @@ pre.shiki {
   height: 36px;
   background: radial-gradient(circle at 35% 28%, #9aa8ff, var(--cobalt) 45%, #1628b0);
 }
-.goal {
+.finish {
   position: absolute;
   right: 14px;
   bottom: 14px;
@@ -1147,7 +1149,7 @@ pre.shiki {
   border: 3px dashed var(--quiet);
   border-radius: 50%;
 }
-.won .goal {
+.won .finish {
   border: 3px solid #1f9d63;
   background: #1f9d6355;
 }

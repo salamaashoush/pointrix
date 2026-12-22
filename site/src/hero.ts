@@ -20,9 +20,9 @@ const PHOTO = `<svg viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice" a
 
 export function hero(root: HTMLElement): void {
   root.innerHTML = `
-    <div class="thing photo" aria-label="Photo of a tent">${PHOTO}</div>
-    <div class="thing sticky" aria-label="Note: Call the campsite">Call the campsite</div>
-    <div class="thing sun" aria-label="Sticker"></div>
+    <div class="thing photo" data-name="Photo of a tent">${PHOTO}</div>
+    <div class="thing sticky">Call the campsite</div>
+    <div class="thing sun" data-name="Sticker"></div>
     <div class="todo"><b>Before we go</b><ul aria-label="Before we go">${TASKS.map((t) => `<li>${t}</li>`).join('')}</ul></div>
     <div class="handles">${['n w', 'n e', 's e', 's w'].map((c) => `<span class="${c}" aria-label="Resize"></span>`).join('')}<span class="knob" aria-label="Turn"></span></div>
     <p class="says" aria-hidden="true"></p>
@@ -103,7 +103,10 @@ export function hero(root: HTMLElement): void {
   // Announcements would tell of what the cursor does, so they begin when that is over.
   const speak = () => {
     list.updateOptions({ aria: true })
-    for (const d of drags.values()) d.updateOptions({ aria: true })
+    for (const [el, d] of drags) {
+      d.updateOptions({ aria: true })
+      if (el.dataset.name) el.ariaLabel = el.dataset.name
+    }
   }
   if (prefersReducedMotion() || !matchMedia('(hover: hover)').matches) speak()
   else tour()

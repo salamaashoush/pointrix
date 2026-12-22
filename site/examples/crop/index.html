@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Photo crop · pointrix</title>
+    <meta
+      name="description"
+      content="A frame that keeps its ratio and stays inside the photo, a dial to straighten it, and photos from the desktop."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/crop/" />
+    <meta property="og:title" content="Photo crop · pointrix" />
+    <meta
+      property="og:description"
+      content="A frame that keeps its ratio and stays inside the photo, a dial to straighten it, and photos from the desktop."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/crop.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app crop">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Photo crop</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/crop.ts">Source</a>
+      </nav>
+    </header>
+    <main class="split">
+      <aside class="panel">
+        <fieldset>
+          <legend>Shape</legend>
+          <div class="choices">
+            <label><input type="radio" name="ratio" value="any" checked /><span>Any</span></label>
+            <label><input type="radio" name="ratio" value="1:1" /><span>1:1</span></label>
+            <label><input type="radio" name="ratio" value="4:3" /><span>4:3</span></label>
+            <label><input type="radio" name="ratio" value="16:9" /><span>16:9</span></label>
+            <label><input type="radio" name="ratio" value="4:5" /><span>4:5</span></label>
+          </div>
+        </fieldset>
+        <h2>Straighten</h2>
+        <div class="straighten">
+          <div
+            id="dial"
+            role="slider"
+            tabindex="0"
+            aria-label="Straighten"
+            aria-valuemin="-30"
+            aria-valuemax="30"
+            aria-valuenow="0"
+          ></div>
+          <output id="degrees">0.0°</output>
+        </div>
+        <h2>Result</h2>
+        <canvas id="result" role="img" aria-label="The cropped photo"></canvas>
+        <p id="size"></p>
+        <div class="row-of-buttons">
+          <button type="button" data-do="open">Open a photo</button>
+          <button type="button" data-do="save">Save</button>
+        </div>
+        <p>Or drop one here. It stays on your computer.</p>
+      </aside>
+      <div id="desk">
+        <div id="table">
+          <div class="clip-photo">
+            <img id="photo" alt="" draggable="false" />
+            <div id="shade"></div>
+          </div>
+          <div id="frame" aria-label="Crop">
+            <span class="grip top left" aria-label="Top left"></span
+            ><span class="grip top right" aria-label="Top right"></span
+            ><span class="grip bottom right" aria-label="Bottom right"></span
+            ><span class="grip bottom left" aria-label="Bottom left"></span
+            ><span class="grip top side" aria-label="Top"></span><span class="grip right side" aria-label="Right"></span
+            ><span class="grip bottom side" aria-label="Bottom"></span
+            ><span class="grip left side" aria-label="Left"></span>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/examples/crop.ts"></script>
+  </body>
+</html>

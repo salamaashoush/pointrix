@@ -72,7 +72,7 @@ function maze(root: HTMLElement): void {
   ]
   const $ = html(
     root,
-    `<div class="stage short maze">${walls.map(([x, y, w, h]) => `<i style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></i>`).join('')}<b class="goal"></b><div class="marble" aria-label="Marble"></div></div>`,
+    `<div class="stage short maze">${walls.map(([x, y, w, h]) => `<i style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></i>`).join('')}<b class="finish"></b><div class="marble" aria-label="Marble"></div></div>`,
   )
   const stage = $('.stage')
   draggable($('.marble'), {

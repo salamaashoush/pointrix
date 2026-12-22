@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Video timeline · pointrix</title>
+    <meta
+      name="description"
+      content="Clips that move between tracks, are cut and trimmed, and stop at each other and at the playhead."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/timeline/" />
+    <meta property="og:title" content="Video timeline · pointrix" />
+    <meta
+      property="og:description"
+      content="Clips that move between tracks, are cut and trimmed, and stop at each other and at the playhead."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/timeline.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app timeline">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Video timeline</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/timeline.ts">Source</a>
+      </nav>
+    </header>
+    <main class="film">
+      <div class="monitor">
+        <svg id="screen" viewBox="0 0 320 180" role="img" aria-label="Picture at the playhead"></svg>
+      </div>
+      <div class="strip">
+        <button type="button" data-do="play">Play</button>
+        <button type="button" data-do="cut">Cut</button>
+        <button type="button" data-do="undo">Undo</button>
+        <button type="button" data-do="redo">Redo</button>
+        <button type="button" data-do="erase">Delete</button>
+        <output id="clock">0:04.0</output>
+        <span id="said" role="status"></span>
+        <label class="zooming">Zoom <input id="zoom" type="range" min="24" max="140" value="44" /></label>
+      </div>
+      <div class="tracks">
+        <ul id="names" aria-hidden="true"></ul>
+        <div class="scroll" tabindex="-1">
+          <div id="ruler"></div>
+          <div id="lanes">
+            <div id="head" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0" aria-valuemax="30">
+              <span class="grip"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <i id="snap" hidden></i>
+    </main>
+    <script type="module" src="/src/examples/timeline.ts"></script>
+  </body>
+</html>
