@@ -191,14 +191,17 @@ function paint(g: WebGL2RenderingContext): void {
 }
 
 let frame = 0
+let last = 0
 /** Draws until nothing moves any more. */
 function wake(): void {
   if (gl) frame ||= requestAnimationFrame(tick)
 }
-function tick(): void {
+function tick(now: number): void {
   frame = 0
   let moving = false
-  const share = prefersReducedMotion() ? 1 : 0.28
+  // By the time that passed, so it looks the same at any frame rate. After a rest it starts with one frame.
+  const passed = last ? Math.min(now - last, 100) : 16
+  const share = prefersReducedMotion() ? 1 : 1 - Math.exp(-passed / 50)
   for (const b of blocks) {
     const goal = { x: b.x, y: b.y, lift: b === held ? 0.45 : 0 }
     for (const k of ['x', 'y', 'lift'] as const) {
@@ -208,6 +211,7 @@ function tick(): void {
     }
   }
   paint(gl!)
+  last = moving ? now : 0
   if (moving) wake()
 }
 

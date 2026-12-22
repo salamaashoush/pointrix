@@ -163,18 +163,28 @@ test('blocks can be dragged in WebGL, and end in a square', async ({ page, brows
   test.skip(await page.locator('.sorry').isVisible(), `no WebGL 2 in this ${browserName}`)
   const canvas = page.locator('canvas')
   const picture = async () => (await canvas.screenshot()).toString('base64')
-  await page.waitForTimeout(200)
-  const first = await picture()
+  // Two pictures in a row that are the same: nothing moves any more.
+  const rest = async () => {
+    let last = ''
+    await expect
+      .poll(
+        async () => {
+          const was = last
+          last = await picture()
+          return was === last
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true)
+    return last
+  }
+  const first = await rest()
   await page.locator('canvas button', { hasText: 'White' }).focus()
   await page.keyboard.press('ArrowRight')
-  await page.waitForTimeout(700)
-  const right = await picture()
-  expect(right).not.toBe(first)
+  expect(await rest()).not.toBe(first)
   await page.keyboard.press('ArrowLeft')
-  await page.waitForTimeout(700)
   await page.evaluate(() => (document.activeElement as HTMLElement).blur())
-  await page.waitForTimeout(700)
-  expect(await picture()).toBe(first)
+  expect((await rest()) === first).toBe(true)
 })
 
 test('events in the planner move, stretch, and are drawn', async ({ page }) => {
