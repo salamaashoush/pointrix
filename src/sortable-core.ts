@@ -747,6 +747,10 @@ export class Sortable extends Pointrix {
   }
 
   _drop(cancelled: boolean): void {
+    this._within(() => this._put(cancelled))
+  }
+
+  _put(cancelled: boolean): void {
     const s = this._sort
     if (!s) return
     const { item, targetIndex } = s
@@ -935,6 +939,17 @@ export class Sortable extends Pointrix {
   cancel(): void {
     super.cancel(true)
     this._drop(true)
+  }
+
+  _grip(): HTMLElement {
+    return this._pressed!
+  }
+
+  /** Pick an item up without a pointer, to be moved in pixels with `moveBy`. */
+  grab(item: HTMLElement | null = null): boolean {
+    if (this._sort || !item || !this._known.has(item)) return false
+    this._pressed = item
+    return super.grab()
   }
 
   /** Move an item from code. */

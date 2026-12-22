@@ -29,7 +29,7 @@ export class Selectable extends Pointrix {
       ...options,
       onTap: (e) => {
         if (!e.originalEvent.shiftKey) this.select([])
-        options.onTap?.(e)
+        this._select.onTap?.(e)
       },
     })
     this._select = { ...options }
@@ -140,8 +140,16 @@ export class Selectable extends Pointrix {
   }
 
   updateOptions(partial: Partial<SelectOptions>): void {
-    super.updateOptions({ ...partial, onTap: this._options.onTap })
+    const { onTap: _, ...rest } = partial
+    super.updateOptions(rest)
+    const was = this._select.selectedClass ?? 'selected'
     Object.assign(this._select, partial)
+    const now = this._select.selectedClass ?? 'selected'
+    if (was === now) return
+    for (const el of this._chosen) {
+      mark(el, was, false)
+      mark(el, now, true)
+    }
   }
 
   destroy(): void {

@@ -40,9 +40,11 @@ export interface CanvasDragOptions<T extends Point> extends Pick<DragOptions, Ke
   onDragSettle?: (position: Point, object: T) => void
 }
 
+const PLAIN: Camera = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+
 /** A space with a camera between the canvas and what is drawn. */
 class Seen extends Space {
-  _camera: () => Camera = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 })
+  _camera = () => PLAIN
   /** What the page itself does to the canvas. */
   _page = { a: 1, b: 0, c: 0, d: 1 }
   _now!: Camera
@@ -75,6 +77,8 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   _aimed: T | null = null
   _canvas: CanvasDragOptions<T>
   _hover: AbortController
+  _hovered: number | undefined
+  _moved_to!: PointerEvent
 
   constructor(canvas: HTMLElement, options: CanvasDragOptions<T>) {
     const tell = (name: 'onDragStart' | 'onDragMove' | 'onDragEnd') => (e: DragEvent) =>
@@ -92,11 +96,19 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
     })
     this._canvas = { ...options }
     const space = new Seen()
-    if (options.camera) space._camera = () => this._canvas.camera!()
+    space._camera = () => this._canvas.camera?.() ?? PLAIN
     this._space = space
     this._setCursor('idle')
     this._hover = listen(canvas, {
-      pointermove: (e) => e.buttons || this._active || this._setCursor(this._at(e) ? 'grab' : 'idle'),
+      pointermove: (e) => {
+        if (e.buttons || this._active) return
+        // Looking through everything that is drawn can take long, and a mouse can move many times a frame.
+        this._hovered ??= requestAnimationFrame(() => {
+          this._hovered = undefined
+          if (!this._active) this._setCursor(this._at(this._moved_to) ? 'grab' : 'idle')
+        })
+        this._moved_to = e
+      },
     })
   }
 
@@ -108,7 +120,7 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   toObjects(x: number, y: number): Point {
     const el = this._element
     const r = el.getBoundingClientRect()
-    const m = this._canvas.camera?.() ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+    const m = this._canvas.camera?.() ?? PLAIN
     const px = ((x - r.left) * (el.offsetWidth || r.width)) / (r.width || 1) - el.clientLeft - m.e
     const py = ((y - r.top) * (el.offsetHeight || r.height)) / (r.height || 1) - el.clientTop - m.f
     const det = m.a * m.d - m.b * m.c
@@ -117,7 +129,7 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
 
   /** Pick an object up without a pointer, for keys on whatever has your focus. */
   grab(object?: T): boolean {
-    if (this._active) return false
+    if (this._pointers.length) return false
     this._aimed = object ?? this.object
     return !!this._aimed && super.grab()
   }
@@ -129,8 +141,14 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   }
 
   _wants(e: PointerEvent): boolean {
+    // One is on its way already, perhaps only waiting for its hold.
+    if (this._pointers.length) return true
     this._aimed = this._at(e)
     return !!this._aimed
+  }
+
+  startFromEvent(e: PointerEvent): void {
+    if (!this._pointers.length && this._wants(e)) super.startFromEvent(e)
   }
 
   _read(): void {
@@ -163,9 +181,18 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
     return { x: this._place.x, y: this._place.y }
   }
 
+  /** Update options in place. Safe during a drag: `bounds` and `camera` count from the next one. */
+  updateOptions(partial: Partial<CanvasDragOptions<T>> | Partial<DragOptions>): void {
+    Object.assign(this._canvas, partial)
+    // The rest is wired to us, and reads what is current.
+    const own = /^(pick|render|camera|bounds|on(Drag.*))$/
+    super.updateOptions(Object.fromEntries(Object.entries(partial).filter(([k]) => !own.test(k))))
+  }
+
   destroy(): void {
     super.destroy()
     this._hover.abort()
+    if (this._hovered) cancelAnimationFrame(this._hovered)
   }
 }
 

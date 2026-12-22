@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Design tool · pointrix</title>
+    <meta
+      name="description"
+      content="Shapes that move, resize, turn, align and group, in a view that pans and zooms."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/design/" />
+    <meta property="og:title" content="Design tool · pointrix" />
+    <meta
+      property="og:description"
+      content="Shapes that move, resize, turn, align and group, in a view that pans and zooms."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/design.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app design">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Design tool</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/design.ts">Source</a>
+      </nav>
+    </header>
+    <main class="desk">
+      <div class="strip" role="toolbar" aria-label="Tools">
+        <button type="button" data-kind="box">Rectangle</button>
+        <button type="button" data-kind="oval">Ellipse</button>
+        <button type="button" data-kind="text">Text</button>
+        <span class="gap"></span>
+        <button type="button" data-do="undo">Undo</button>
+        <button type="button" data-do="redo">Redo</button>
+        <button type="button" data-do="duplicate">Duplicate</button>
+        <button type="button" data-do="erase">Delete</button>
+        <span class="gap"></span>
+        <button type="button" data-do="out" aria-label="Zoom out">−</button>
+        <output id="zoom">100%</output>
+        <button type="button" data-do="in" aria-label="Zoom in">+</button>
+        <button type="button" data-do="fit">Fit</button>
+      </div>
+      <aside class="panel">
+        <h2>Layers</h2>
+        <ul id="layers" aria-label="Layers"></ul>
+        <form id="fields" hidden>
+          <h2>Shape</h2>
+          <div class="numbers">
+            <label>X <input name="x" type="number" /></label>
+            <label>Y <input name="y" type="number" /></label>
+            <label>Width <input name="width" type="number" min="8" /></label>
+            <label>Height <input name="height" type="number" min="8" /></label>
+            <label>Angle <input name="angle" type="number" /></label>
+          </div>
+          <fieldset class="swatches">
+            <legend>Colour</legend>
+            <label style="--c: #ffcb1f"
+              ><input type="radio" name="color" value="#ffcb1f" aria-label="Yellow" /><span></span></label
+            ><label style="--c: #ff4b2b"
+              ><input type="radio" name="color" value="#ff4b2b" aria-label="Red" /><span></span></label
+            ><label style="--c: #2340ff"
+              ><input type="radio" name="color" value="#2340ff" aria-label="Blue" /><span></span></label
+            ><label style="--c: #7cc7ff"
+              ><input type="radio" name="color" value="#7cc7ff" aria-label="Sky" /><span></span></label
+            ><label style="--c: #ffb3cf"
+              ><input type="radio" name="color" value="#ffb3cf" aria-label="Pink" /><span></span></label
+            ><label style="--c: #131316"
+              ><input type="radio" name="color" value="#131316" aria-label="Black" /><span></span></label
+            ><label style="--c: #ffffff"
+              ><input type="radio" name="color" value="#ffffff" aria-label="White" /><span></span
+            ></label>
+          </fieldset>
+        </form>
+      </aside>
+      <div class="stage" id="stage"><div id="board"></div></div>
+      <div id="lines" aria-hidden="true"></div>
+      <p class="tips">
+        Drag around shapes to choose several. Scroll to pan, pinch or hold Ctrl to zoom, hold Space to grab the view.
+        Shift turns in steps.
+      </p>
+    </main>
+    <script type="module" src="/src/examples/design.ts"></script>
+  </body>
+</html>

@@ -9,10 +9,10 @@ const cases = [
   ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4.5 * KB],
   ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 13.5 * KB],
   ['sortable-core', `export { sortable } from './dist/pointrix-sortable-core.mjs'`, 12 * KB],
-  ['rotate', `export { rotatable } from './dist/pointrix-rotate.mjs'`, 7 * KB],
+  ['rotate', `export { rotatable } from './dist/pointrix-rotate.mjs'`, 6 * KB],
   ['viewport', `export { viewport } from './dist/pointrix-viewport.mjs'`, 6 * KB],
-  ['select', `export { selectable } from './dist/pointrix-select.mjs'`, 5 * KB],
-  ['canvas', `export { canvasDrag } from './dist/pointrix-canvas.mjs'`, 10.5 * KB],
+  ['select', `export { selectable } from './dist/pointrix-select.mjs'`, 4.5 * KB],
+  ['canvas', `export { canvasDrag } from './dist/pointrix-canvas.mjs'`, 10 * KB],
   [
     'an editor',
     `export { draggable } from './dist/pointrix-drag.mjs'
@@ -32,7 +32,7 @@ const cases = [
   ],
   ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.5 * KB],
   ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.5 * KB],
-  ['everything', `export * from './dist/pointrix.mjs'`, 30.5 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 31 * KB],
 ]
 
 let failed = false

@@ -24,6 +24,33 @@ const element = () => document.body.appendChild(document.createElement('div'))
 
 afterEach(() => document.body.replaceChildren())
 
+describe('editor tools', () => {
+  it('are in every binding', async () => {
+    const svelte = await import('../svelte')
+    const react = await import('../react')
+    for (const name of ['Rotatable', 'Selectable', 'Viewport', 'CanvasDrag']) {
+      expect(react).toHaveProperty(`use${name}`)
+      expect(vue).toHaveProperty(`use${name}`)
+      expect(solid).toHaveProperty(`create${name}`)
+      expect(barq).toHaveProperty(`create${name}`)
+      expect(svelte).toHaveProperty(name[0].toLowerCase() + name.slice(1))
+    }
+  })
+
+  it('reach the newest callback without a new instance', async () => {
+    const { selectable } = await import('../svelte')
+    const stage = element()
+    const item = stage.appendChild(document.createElement('b'))
+    const seen: string[] = []
+    const action = selectable(stage, { items: 'b', onSelect: () => seen.push('old') })
+    action.update({ items: 'b', onSelect: (all) => seen.push(`new ${all.length}`) })
+    item.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, buttons: 1 }))
+    expect(seen).toEqual(['new 1'])
+    action.destroy()
+    expect(item.className).toBe('')
+  })
+})
+
 describe('the state of an instance', () => {
   it('renders React again', () => {
     function Box() {

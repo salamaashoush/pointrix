@@ -46,6 +46,10 @@ export const useResizable = /* @__PURE__ */ createHook(binders.resizable)
 export const useGesturable = /* @__PURE__ */ createHook(binders.gesturable)
 export const useDropzone = /* @__PURE__ */ createHook(binders.dropzone)
 export const useSortable = /* @__PURE__ */ createHook(binders.sortable)
+export const useRotatable = /* @__PURE__ */ createHook(binders.rotatable)
+export const useSelectable = /* @__PURE__ */ createHook(binders.selectable)
+export const useViewport = /* @__PURE__ */ createHook(binders.viewport)
+export const useCanvasDrag = /* @__PURE__ */ createHook(binders.canvasDrag)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createHook(binders.interactable)
 
@@ -112,6 +116,13 @@ export type {
   DropEvent,
   SortEvent,
   SortTransferEvent,
+  RotateOptions,
+  RotateEvent,
+  SelectOptions,
+  ViewportOptions,
+  View,
+  CanvasDragOptions,
+  CanvasDragEvent,
 } from './index'
 
 export default {
@@ -121,6 +132,10 @@ export default {
   useGesturable,
   useDropzone,
   useSortable,
+  useRotatable,
+  useSelectable,
+  useViewport,
+  useCanvasDrag,
   useInteractable,
   useInstanceState,
   useStableOptions,

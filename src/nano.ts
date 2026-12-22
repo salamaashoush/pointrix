@@ -336,6 +336,10 @@ export class Pointrix {
   _wants(_e: PointerEvent): boolean {
     return true
   }
+  /** What `grab` takes at its centre. */
+  _grip(): HTMLElement {
+    return this._element
+  }
   /** Whether movement in this direction may start the interaction. */
   _heads(_dx: number, _dy: number): boolean {
     return true
@@ -567,7 +571,7 @@ export class Pointrix {
    */
   grab(): boolean {
     if (this._pointers.length || !this._enabled || this._destroyed || this._busy) return false
-    const { left, top, width, height } = this.getRect()
+    const { left, top, width, height } = this.getRect(this._grip())
     const { x, y } = this.getOrigin()
     this._virtual = true
     this._latest = undefined

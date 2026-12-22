@@ -44,9 +44,7 @@ export class Viewport {
   constructor(element: HTMLElement, options: ViewportOptions = {}) {
     this.element = element
     this._options = { ...options }
-    const { content } = options
-    this._content = typeof content === 'string' ? element.querySelector(content) : (content ?? null)
-    if (this._content) this._content.style.transformOrigin = '0 0'
+    this._content = this._find()
 
     const pull = (p: Point) => this.panBy(p.x, p.y)
     this._hand = new Pointrix(element, {
@@ -84,7 +82,7 @@ export class Viewport {
         {
           pointerdown: (e) => {
             this._halt?.()
-            if (!this._spaced && e.button !== 1) return
+            if (!this.enabled || (!this._spaced && e.button !== 1)) return
             // Before anything in the view hears of it.
             e.preventDefault()
             this._hand.startFromEvent(e)
@@ -97,7 +95,7 @@ export class Viewport {
         {
           wheel: (e) => {
             // A pinch on a trackpad, which is the gesture's. During a drag the view holds still.
-            if (e.ctrlKey || getActiveInteractionCount()) return
+            if (!this.enabled || e.ctrlKey || getActiveInteractionCount()) return
             e.preventDefault()
             this._halt?.()
             // Lines instead of pixels.
@@ -125,6 +123,26 @@ export class Viewport {
     const { signal } = options
     if (signal?.aborted) this.destroy()
     else if (signal) this._listeners.push(listen(signal, { abort: () => this.destroy() }))
+  }
+
+  _find(): HTMLElement | null {
+    const { content } = this._options
+    const found = typeof content === 'string' ? this.element.querySelector<HTMLElement>(content) : (content ?? null)
+    if (found) found.style.transformOrigin = '0 0'
+    return found
+  }
+
+  get enabled(): boolean {
+    return this._hand.enabled
+  }
+  set enabled(value: boolean) {
+    this._halt?.()
+    this._hand.enabled = this._fingers.enabled = value
+  }
+
+  /** Whether a pointer or fingers move it now. */
+  get interacting(): boolean {
+    return this._hand.interacting || this._fingers.interacting
   }
 
   /** Where the content's corner is, in pixels of the element, and how large it is shown. */
@@ -184,8 +202,10 @@ export class Viewport {
     return { x: (x - corner.x - left) / scale, y: (y - corner.y - top) / scale }
   }
 
-  updateOptions(partial: Partial<Omit<ViewportOptions, 'content' | 'signal'>>): void {
+  updateOptions(partial: Partial<ViewportOptions>): void {
     Object.assign(this._options, partial)
+    if ('content' in partial) this._content = this._find()
+    if ('content' in partial || 'min' in partial || 'max' in partial) this.set({})
     if ('pan' in partial) this._hand.updateOptions({ ignoreFrom: partial.pan === 'drag' ? undefined : '*' })
   }
 

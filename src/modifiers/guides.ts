@@ -1,4 +1,10 @@
-import type { Modifier, ModifierContext } from '../types'
+import { scrolledBy } from '../space'
+import type { Modifier, Point } from '../types'
+
+/** Which places of a box can align, as shares of its length. */
+const ALL = [0, 0.5, 1]
+const LOW = [0]
+const HIGH = [1]
 
 /** A line that the element is aligned to, in pixels of the window. */
 export interface Guide {
@@ -19,16 +25,31 @@ export interface GuidesOptions {
   onChange?: (guides: Guide[]) => void
 }
 
-interface Lines {
-  x: number[]
-  y: number[]
+/** An edge or a centre of something that stays, and the box it belongs to. */
+interface Line {
+  at: number
   box: DOMRect
 }
-const linesOf = (box: DOMRect): Lines => ({
-  x: [box.left, box.left + box.width / 2, box.right],
-  y: [box.top, box.top + box.height / 2, box.bottom],
-  box,
-})
+
+/** The first line at or after a place. */
+function after(lines: Line[], place: number): number {
+  let from = 0
+  let to = lines.length
+  while (from < to) {
+    const half = (from + to) >> 1
+    if (lines[half].at < place) from = half + 1
+    else to = half
+  }
+  return from
+}
+
+/** How far it is to the nearest line, or Infinity. */
+function toNearest(lines: Line[], place: number): number {
+  const i = after(lines, place)
+  const next = i < lines.length ? lines[i].at - place : Infinity
+  const last = i > 0 ? lines[i - 1].at - place : -Infinity
+  return next < -last ? next : last
+}
 
 /**
  * Align edges and centres with those of other elements, while dragging or
@@ -36,8 +57,9 @@ const linesOf = (box: DOMRect): Lines => ({
  * dragged, and not at all when they are resized.
  */
 export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifier {
-  let others: Lines[] = []
+  const lines: Record<'x' | 'y', Line[]> = { x: [], y: [] }
   let start: DOMRect | undefined
+  let scrolled: Point = { x: 0, y: 0 }
   let shown = false
 
   const tell = (found: Guide[]) => {
@@ -46,62 +68,91 @@ export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifie
     onChange?.(found)
   }
 
+  /** The lines of an axis that the box is on now. */
+  const collect = (axis: 'x' | 'y', at: number, length: number, from: number, to: number, own: number[]): Guide[] =>
+    own.flatMap((share) => {
+      const place = at + length * share
+      const near: Line[] = []
+      for (let i = after(lines[axis], place - 0.5); lines[axis][i]?.at <= place + 0.5; i++) near.push(lines[axis][i])
+      if (!near.length) return []
+      const ends = near.flatMap(({ box }) => (axis === 'x' ? [box.top, box.bottom] : [box.left, box.right]))
+      return [{ axis, at: near[0].at, from: Math.min(from, ...ends), to: Math.max(to, ...ends) }]
+    })
+
   return {
     name: 'guides',
     onStart({ element }) {
       start = element.getBoundingClientRect()
-      others = Array.from(targets(), (el) => el)
-        .filter((el) => el !== element && !element.contains(el))
-        .map((el) => linesOf(el.getBoundingClientRect()))
+      scrolled = scrolledBy(element)
+      lines.x = []
+      lines.y = []
+      for (const el of targets()) {
+        if (el === element || element.contains(el)) continue
+        const box = el.getBoundingClientRect()
+        lines.x.push({ at: box.left, box }, { at: box.left + box.width / 2, box }, { at: box.right, box })
+        lines.y.push({ at: box.top, box }, { at: box.top + box.height / 2, box }, { at: box.bottom, box })
+      }
+      // Sorted once, so that a move looks at a few of them and not at all.
+      for (const axis of ['x', 'y'] as const) lines[axis].sort((a, b) => a.at - b.at)
     },
-    modify(c: ModifierContext) {
+    modify({ position, startPosition, size, startSize, edges, element, scale }) {
       if (!start) return
-      const { position, startPosition, size, startSize, edges } = c
-      const scale = c.scale ?? { x: 1, y: 1 }
-      const found: Guide[] = []
-      const near: Array<{ axis: 'x' | 'y'; at: number; other: DOMRect }> = []
-      if (edges && Math.abs(start.width - startSize!.width * scale.x) > 1) return
-      // The box as it would be without us.
-      const left = start.left + (position.x - startPosition.x) * scale.x
-      const top = start.top + (position.y - startPosition.y) * scale.y
-      const width = edges ? size!.width * scale.x : start.width
-      const height = edges ? size!.height * scale.y : start.height
-      const box = { x: left, y: top, w: width, h: height }
+      const sx = scale?.x ?? 1
+      const sy = scale?.y ?? 1
+      if (edges && Math.abs(start.width - startSize!.width * sx) > 1) return
+      // Where the box would be without us, as if nothing had scrolled: the lines were read then too.
+      let left = start.left + (position.x - startPosition.x) * sx
+      let top = start.top + (position.y - startPosition.y) * sy
+      let width = edges ? size!.width * sx : start.width
+      let height = edges ? size!.height * sy : start.height
+      let onX: number[] = []
+      let onY: number[] = []
 
       for (const axis of ['x', 'y'] as const) {
-        const [low, high] =
-          axis === 'x' ? ([edges?.left, edges?.right] as const) : ([edges?.top, edges?.bottom] as const)
+        const across = axis === 'x'
+        const low = across ? edges?.left : edges?.top
+        const high = across ? edges?.right : edges?.bottom
         if (edges && !low && !high) continue
-        const [at, length] = axis === 'x' ? [left, width] : [top, height]
-        const own = edges ? [low ? at : at + length] : [at, at + length / 2, at + length]
-        let best = range + 0.01
-        for (const other of others)
-          for (const line of other[axis])
-            for (const mine of own) if (Math.abs(line - mine) < Math.abs(best)) best = line - mine
-        if (Math.abs(best) > range) continue
-        const by = best / scale[axis]
-        const side = axis === 'x' ? 'width' : 'height'
-        if (!edges) position[axis] += by
-        else if (low) {
-          position[axis] += by
-          size![side] -= by
-        } else size![side] += by
-        if (!edges || low) box[axis] += best
-        if (edges) box[axis === 'x' ? 'w' : 'h'] += low ? -best : best
-        for (const other of others)
-          for (const line of other[axis])
-            if (own.some((mine) => Math.abs(line - mine - best) < 0.5)) near.push({ axis, at: line, other: other.box })
+        const at = across ? left : top
+        const length = across ? width : height
+        // While resizing only the edge that is pulled can align.
+        const own = edges ? (low ? LOW : HIGH) : ALL
+        let by = Infinity
+        for (const share of own) {
+          const to = toNearest(lines[axis], at + length * share)
+          if (Math.abs(to) < Math.abs(by)) by = to
+        }
+        if (Math.abs(by) > range) continue
+        const local = by / (across ? sx : sy)
+        if (!high) position[axis] += local
+        if (edges) size![across ? 'width' : 'height'] += low ? -local : local
+        const grown = edges ? (low ? -by : by) : 0
+        if (across) {
+          if (!high) left += by
+          width += grown
+          onX = own
+        } else {
+          if (!high) top += by
+          height += grown
+          onY = own
+        }
       }
-      for (const { axis, at, other } of near) {
-        const [a, b, c1, d] =
-          axis === 'x'
-            ? [box.y, box.y + box.h, other.top, other.bottom]
-            : [box.x, box.x + box.w, other.left, other.right]
-        const same = found.find((g) => g.axis === axis && Math.abs(g.at - at) < 0.5)
-        if (same) {
-          same.from = Math.min(same.from, c1)
-          same.to = Math.max(same.to, d)
-        } else found.push({ axis, at, from: Math.min(a, c1), to: Math.max(b, d) })
+      if (!onChange) return
+      const found = [
+        ...collect('x', left, width, top, top + height, onX),
+        ...collect('y', top, height, left, left + width, onY),
+      ]
+      if (found.length) {
+        // Back to where all of it is on screen now.
+        const now = scrolledBy(element)
+        const x = (scrolled.x - now.x) * sx
+        const y = (scrolled.y - now.y) * sy
+        for (const g of found) {
+          const [along, over] = g.axis === 'x' ? [x, y] : [y, x]
+          g.at += along
+          g.from += over
+          g.to += over
+        }
       }
       tell(found)
     },

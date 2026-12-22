@@ -181,3 +181,20 @@ test('modifiers hold an item, the start is told, and other keys work', async ({ 
   expect(await order(page)).toBe('C,B,A')
   expect(await log(page)).toEqual(['A03', 'B03', 'B03'])
 })
+
+test('code can drag an item by pixels, over another list too', async ({ page }) => {
+  const got = await page.evaluate(() => {
+    const [a, b] = [
+      list('ABC', 'position:absolute;width:100px'),
+      list('XY', 'position:absolute;left:200px;width:100px'),
+    ]
+    const s = pointrix.sortable(a, { group: 'g' })
+    pointrix.sortable(b, { group: 'g' })
+    const nothing = s.grab()
+    const started = s.grab(document.getElementById('A'))
+    s.moveBy(200, 30)
+    s.release()
+    return [nothing, started, [a, b].map((l) => Array.from(l.children, (c) => c.id).join(''))]
+  })
+  expect(got).toEqual([false, true, ['BC', 'XAY']])
+})

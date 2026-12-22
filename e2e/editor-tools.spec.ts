@@ -221,6 +221,19 @@ test.describe('viewport', () => {
     expect(await page.evaluate(() => window.d.getPosition())).toEqual({ x: 0, y: 0 })
   })
 
+  test('it can be switched off, and be given other limits', async ({ page }) => {
+    await page.evaluate(() => (window.v.enabled = false))
+    await page.mouse.move(400, 300)
+    await page.mouse.wheel(0, 50)
+    await page.waitForTimeout(100)
+    expect(await view(page)).toEqual({ x: 0, y: 0, scale: 1 })
+    await page.evaluate(() => {
+      window.v.enabled = true
+      window.v.updateOptions({ max: 0.5 })
+    })
+    expect((await view(page)).scale).toBe(0.5)
+  })
+
   test('fit shows all of a part in the middle', async ({ page }) => {
     await page.evaluate(() => window.v.fit({ x: 100, y: 100, width: 800, height: 200 }, 0))
     expect(await view(page)).toEqual({ x: -50, y: 50, scale: 0.5 })
@@ -288,6 +301,20 @@ test.describe('canvasDrag', () => {
       [30, 0],
       [100, 20],
     ])
+  })
+
+  test('options can change, and the events go on naming the object', async ({ page }) => {
+    await setup(page, '', '{}')
+    await page.evaluate(() =>
+      window.c.updateOptions({ axis: 'x', onDragEnd: (e: any) => window.log.push(`${e.object.id} ${e.x}`) }),
+    )
+    await press(page, 200, 120, [240, 170])
+    await page.mouse.up()
+    expect(await things(page)).toEqual([
+      [20, 20],
+      [140, 20],
+    ])
+    expect(await log(page)).toEqual(['b', 'b 140'])
   })
 
   test('can be driven by keys, and coasts', async ({ page }) => {
