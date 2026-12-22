@@ -3,6 +3,7 @@
 
 import { copyOf } from './aria'
 import { OVERLAY } from './overlay-class'
+import { zoomOf } from './space'
 import { prefersReducedMotion } from './types'
 
 export interface OverlayOptions {
@@ -48,7 +49,7 @@ export function overlay({ element, className, drop }: OverlayOptions = {}): Over
     const own = getComputedStyle(copy)
     const kept = POPOVER.map((name) => [name, own[name]] as const)
     for (const [name, value] of kept) style[name] = value
-    const zoom = (copy as { currentCSSZoom?: number }).currentCSSZoom ?? 1
+    const zoom = zoomOf(copy)
     const width = source.offsetWidth || r.width
     const height = source.offsetHeight || r.height
     Object.assign(style, {

@@ -71,9 +71,11 @@ test('nothing clips it, and the element stays', async ({ page }) => {
   expect(await page.evaluate(() => window.d.getPosition())).toEqual({ x: 0, y: 0 })
 })
 
-for (const css of ['transform:scale(.5) rotate(30deg)', 'zoom:1.5', 'transform:scaleX(-1)'])
+for (const css of ['transform:scale(.5) rotate(30deg)', 'zoom:1.5', 'zoom:1.5;--old:1', 'transform:scaleX(-1)'])
   test(`it looks like the element inside ${css}`, async ({ page }) => {
     const at = await page.evaluate((style) => {
+      // Older engines zoom without having this property.
+      if (style.includes('--old')) delete (Element.prototype as any).currentCSSZoom
       const parent = box(200, 200, `width:200px;height:200px;${style}`)
       const el = box(20, 20, 'width:120px;transform:rotate(10deg)', parent)
       pointrix.draggable(el, { overlay: pointrix.overlay() })
