@@ -30,6 +30,8 @@
 
 ### Added
 
+- Resizing with the keyboard, for handles that are elements.
+- Turned and mirrored elements resize along their own sides. They used to pick the wrong edge and drift.
 - Keyboard control for `Draggable` and `Sortable`. The instructions for it were announced before, but it did not exist.
 - `Sortable`: grids (`axis: 'xy'`), right-to-left rows, items of different sizes, auto-scroll, `updateDOM`, `onSortCancel`, `cancel()`, drop animation, automatic refresh.
 - Bindings for barq, Solid and Svelte, and `v-dropzone` and `v-interactable` for Vue.

@@ -58,6 +58,34 @@ function rotation(rotate: string): string {
   return `rotate${parts[3] ? `3d(${parts}` : parts[1] ? parts.join('(') : `(${rotate}`})`
 }
 
+/** What the element's own styles turn, apart from its position: around its `transform`, and inside it. */
+export interface Turn {
+  /** Undoes the `rotate` and `scale` properties, which the position is inside of. */
+  undo: DOMMatrix
+  /** The rotation, scale and skew that come after the position in `transform`. */
+  rest: DOMMatrix
+  /** `transform-origin`, as shares of the size. */
+  origin: Point
+}
+
+export function turnOf(el: HTMLElement, rest: string): Turn | null {
+  if (!globalThis.DOMMatrix) return null
+  const { rotate, scale, transformOrigin, width, height } = getComputedStyle(el)
+  const around = set(rotate, rotation) + set(scale, (v) => ` scale(${v.split(' ', 2)})`)
+  if (!around && !rest) return null
+  const [x, y] = transformOrigin.split(' ').map(parseFloat)
+  return {
+    undo: new DOMMatrix(around).inverse(),
+    rest: new DOMMatrix(rest),
+    origin: { x: x / (el.offsetWidth || parseFloat(width)), y: y / (el.offsetHeight || parseFloat(height)) },
+  }
+}
+
+export const turned = ({ a, b, c, d }: DOMMatrix, x: number, y: number): Point => ({
+  x: a * x + c * y,
+  y: b * x + d * y,
+})
+
 /** How much CSS zoom applies to an element. Safari and Chrome had zoom for years before they had the property. */
 export function zoomOf(el: Element): number {
   let zoomed = (el as { currentCSSZoom?: number }).currentCSSZoom
@@ -73,7 +101,7 @@ export function zoomOf(el: Element): number {
 }
 
 /** Whatever scales, rotates or zooms the pixels of the element's `transform`, in any ancestor. */
-function toScreen(el: Element): DOMMatrix {
+export function toScreen(el: Element): DOMMatrix {
   let m = new DOMMatrix()
   for (let node: Element | undefined = el; node;) {
     if (node !== el && 'getScreenCTM' in node)

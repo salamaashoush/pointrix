@@ -5,7 +5,7 @@ const KB = 1024
 const cases = [
   ['drag', `export { draggable } from './dist/pointrix-drag.mjs'`, 9 * KB],
   ['drag, from the main entry', `export { draggable } from './dist/pointrix.mjs'`, 9 * KB],
-  ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 7.5 * KB],
+  ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 9.5 * KB],
   ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4.5 * KB],
   ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 14 * KB],
   [
@@ -17,7 +17,7 @@ const cases = [
   ],
   ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.5 * KB],
   ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.5 * KB],
-  ['everything', `export * from './dist/pointrix.mjs'`, 26 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 26.5 * KB],
 ]
 
 let failed = false

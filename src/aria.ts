@@ -21,6 +21,9 @@ export interface AriaMessages {
   /** What the elements are called instead of their role. */
   draggable: string
   sortable: string
+  handle: string
+  /** The size after a handle was moved with the keyboard, in pixels. */
+  resized: (width: number, height: number) => string
   /** Stands in for the label of an item without text. */
   item: (position: number) => string
 }
@@ -40,6 +43,8 @@ const defaultMessages: AriaMessages = {
   zone: 'drop zone',
   draggable: 'draggable',
   sortable: 'sortable',
+  handle: 'resize handle',
+  resized: (width, height) => `${width} by ${height}`,
   item: (pos) => `Item ${pos}`,
 }
 
@@ -127,7 +132,7 @@ function clear(el: HTMLElement): void {
 }
 
 /** @param keys whether the keys the instructions name do anything here */
-function describe(el: HTMLElement, role: string, kind: 'draggable' | 'sortable', keys: boolean): void {
+function describe(el: HTMLElement, role: string, kind: 'draggable' | 'sortable' | 'handle', keys: boolean): void {
   const attrs: Record<string, unknown> = { tabindex: 0, role, 'aria-roledescription': messages[kind] }
   for (const name in attrs) if (el.hasAttribute(name)) delete attrs[name]
   added.set(el, [...(added.get(el) ?? []), ...Object.keys(attrs)])
@@ -160,6 +165,12 @@ export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
 }
 
 export const clearDraggableAttrs = clear
+
+export function setHandleAttrs(el: HTMLElement): void {
+  describe(el, 'button', 'handle', false)
+}
+
+export const clearHandleAttrs = clear
 
 export function setSortableItemAttrs(el: HTMLElement, index: number, total: number, isNew = true, keys = true): void {
   if (isNew) describe(el, 'option', 'sortable', keys)
