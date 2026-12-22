@@ -35,6 +35,16 @@
 - Bindings for barq, Solid and Svelte, and `v-dropzone` and `v-interactable` for Vue.
 - `onDragSettle`, `x`, `y`, `cancelled` and `input` on events, `preventClick`, `signal`, `trackpad` pinch, `Interactable.update()`.
 
+- One drop zone gets a drag, by `priority`, nesting and order. `overlap` functions with `closestCenter` and `closestCorners`, `DropEvent.reject()`, `data`, zones in iframes, and announcements for zones.
+- `pointrix/overlay`: drag a copy in the top layer, with your own element and drop animation.
+- `Sortable`: `droppable`, `accept`, `swap`, `modifiers`, `overlay`, `easing`, `data` and `onSortStart`. A `Draggable` with a `group` can be dropped into lists.
+- `render` for `Draggable` and `Resizable`, which shows the position or size without the library touching the element.
+- `Resizable`: your own elements as handles in `edges`, `momentum`, `onResizeSettle`.
+- `startAxis`, `dragClass`, `holdRepeat`, `holdDelay` and `threshold` for each kind of pointer, and `keyboard.keys`.
+- `grab()`, `moveBy()`, `release()` and `reflow()` on every instance. `monitor()`, `swipeOf()` and `atEnd()`.
+- `restrict` takes `'window'`, selectors and functions, `restrictEdges` takes elements, and snap targets can be functions.
+- `useInstanceState` for React and Vue, `createInstanceState` for Solid and barq.
+
 ### Faster
 
 - Dragging over another list measures a few of its items instead of all of them, and moving inside a long list touches only the items that shift.
@@ -42,6 +52,14 @@
 
 ### Changed
 
+- Of nested or overlapping drop zones only one gets `onDragEnter` and `onDrop`. All of them used to.
+- The part of a drop zone or list that a scroller hides can no longer be dropped on.
+- A `Sortable` without a `handle` sorts by touch after a hold of 250 ms, so that a finger can scroll the page. Pass `holdDelay: 0` and `touchAction: 'none'` for the old behaviour.
+- `autoScroll` also scrolls what is under the pointer, not only what the element is in.
+- `interactAll` picks up elements that are added later.
+- `event.originalEvent` is the latest pointer event during a move. It used to be an empty one.
+- The context menu stays closed during an interaction.
+- `SortTransferEvent.from` can be null.
 - `onSort` reports `items` and `order` as they are after the move, as `onSortEnd` does. They used to be the ones from before it.
 - `inertia` gets the velocity in the pixels of the element's parent, and none along a locked axis.
 - The type declarations no longer list internal members.

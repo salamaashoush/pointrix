@@ -23,6 +23,8 @@ bun run typecheck && bun run lint && bun run format:check
 - `src/space.ts`: maps screen pixels to the local pixels of a transform, and follows scrolling.
 - `src/drag.ts`, `resize.ts`, `gesture.ts`: subclasses that override `_onStart`, `_onMove`, `_onEnd` and `_wants`.
 - `src/dropzone.ts`: zones and their manager. `drops.ts` connects it to `drag.ts` only once a zone exists.
+- `src/overlay.ts`: the copy in the top layer. Only apps that import it ship it, so the classes know it by its type alone.
+- `src/visible.ts`: the part of an element that scrollers and iframes leave visible.
 - `src/sortable.ts`: lists and grids. One `Pointrix` on the container serves every item, and everything about a running sort lives in `_sort`.
 - `src/modifiers/`: position and size transforms that mutate a shared context.
 - `src/binding.ts`: what all framework bindings share. `creators.ts` binds each class, `signals.ts` serves barq and Solid.
@@ -31,6 +33,7 @@ bun run typecheck && bun run lint && bun run format:check
 
 - A cancelled interaction never drops and never reorders. `_finish()` in `nano.ts` is the only way out of an active interaction.
 - Moves that arrived since the last frame are flushed before the end event.
+- An instance cannot be grabbed from inside its own callbacks (`_busy`), as the interaction they belong to is not over.
 - Hot paths allocate nothing per frame: events and contexts are one object per instance, mutated.
 - Callbacks may throw, cancel, destroy or remove elements at any moment. Run them through `safely()` when work follows, and check `_active` or `_destroyed` after. `e2e/lifecycle-fuzz.spec.ts` tries this at random.
 - Never move an element to measure it: that scrolls or widens the page. `Space` reads the matrices from styles.
