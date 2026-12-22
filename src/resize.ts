@@ -6,9 +6,11 @@ import type { Modifier, ModifierContext, Point } from './types'
 import { runModifiers } from './types'
 import { coast } from './coast'
 import type { Momentum } from './coast'
-import { clamp, find, inHandle, listen } from './dom'
-import { Space, readPlacement, writePlacement } from './space'
-import type { Placement } from './space'
+import { clamp, find, inHandle, keyAction, listen, stop } from './dom'
+import type { Keys } from './dom'
+import { announce, clearHandleAttrs, getMessages, setHandleAttrs } from './aria'
+import { Space, readPlacement, toScreen, turnOf, turned, writePlacement } from './space'
+import type { Placement, Turn } from './space'
 
 export type Edge = boolean | string | HTMLElement
 
@@ -24,6 +26,14 @@ export interface ResizeOptions extends PointrixOptions {
     left?: Edge
   }
   handleSize?: number
+  /**
+   * Resizing with the keyboard: arrows on a focused handle move it, and Shift
+   * moves it further. Only for handles that are elements. On by default unless
+   * `aria` is false. `step` is in pixels (default 10, or one `grid` cell).
+   */
+  keyboard?: boolean | { step?: number; largeStep?: number; keys?: Keys }
+  /** Make handles that are elements focusable, and name their role (default true). */
+  aria?: boolean
   minWidth?: number
   minHeight?: number
   maxWidth?: number
@@ -86,6 +96,13 @@ export class Resizable extends Pointrix {
   /** The cursor to give back when the pointer leaves the edge. */
   _idleCursor: string | null = null
   _hover: AbortController
+  _keys: AbortController
+  _handles: HTMLElement[] = []
+  /** The handle that a key moves. */
+  _held: Edges | null = null
+  _turn: Turn | null = null
+  /** From the element's own pixels to the screen, while the pointer is over it. */
+  _aim: DOMMatrix | undefined
   /** Ends momentum. */
   _halt: (() => void) | undefined
   _context = {} as ModifierContext
@@ -100,19 +117,85 @@ export class Resizable extends Pointrix {
     this._hover = listen(element, {
       // Pressed buttons mean a drag or a selection is running, and measuring would cost a layout.
       pointermove: (e) => e.buttons || this._showCursor(this._enabled ? this._findEdges(e) : null),
-      pointerleave: () => this._active || this._showCursor(null),
+      pointerleave: () => {
+        this._aim = undefined
+        if (!this._active) this._showCursor(null)
+      },
     })
+    this._keys = listen(element, { keydown: (e) => this._keyDown(e) })
+    this._describe()
+  }
+
+  _describe(): void {
+    for (const el of this._handles) clearHandleAttrs(el)
+    this._handles = []
+    const { aria, keyboard, edges } = this._resize
+    if (aria === false || keyboard === false) return
+    const found = new Set<HTMLElement>()
+    for (const edge of Object.values(edges ?? {})) {
+      if (typeof edge === 'string') for (const el of this._element.querySelectorAll<HTMLElement>(edge)) found.add(el)
+      else if (typeof edge === 'object') found.add(edge)
+    }
+    this._handles = [...found]
+    for (const el of found) setHandleAttrs(el)
+  }
+
+  _keyDown(e: KeyboardEvent): void {
+    const { keyboard = this._resize.aria !== false, edges = {}, grid } = this._resize
+    const step = keyboard && keyAction(e, keyboard)
+    if (!Array.isArray(step) || this._active) return
+    const on = (edge: Edge | undefined) => !!edge && edge !== true && inHandle(e.target as Element, this._element, edge)
+    const held = { top: on(edges.top), right: on(edges.right), bottom: on(edges.bottom), left: on(edges.left) }
+    const [x, y] = step
+    // An arrow that this handle cannot follow is left to the page.
+    if (!(x && (held.left || held.right)) && !(y && (held.top || held.bottom))) return
+    stop(e)
+    const { step: small = 10, largeStep = small * 5 } = keyboard === true ? {} : keyboard || {}
+    const by = e.shiftKey ? largeStep : small
+    this._held = held
+    if (this.grab()) {
+      // Along the element's own sides, whichever way they point on screen.
+      const at = turned(
+        this._matrix() ?? new DOMMatrix(),
+        x * Math.max(by, grid?.width ?? 0),
+        y * Math.max(by, grid?.height ?? 0),
+      )
+      this.moveBy(at.x, at.y)
+      this.release()
+      const { width, height } = this.getSize()
+      announce(getMessages().resized(Math.round(width), Math.round(height)), this._element)
+    }
+    this._held = null
+  }
+
+  /** From the element's own pixels to the screen, rotations of its own included. */
+  _matrix(): DOMMatrix | undefined {
+    const el = this._element
+    if (!globalThis.DOMMatrix || this._resize.rectChecker || !el.offsetWidth) return
+    return toScreen(el).multiply(new DOMMatrix(readPlacement(el, { x: 0, y: 0, rest: '' }).rest))
   }
 
   _wants(e: PointerEvent): boolean {
+    this._aim = undefined
     return !!this._findEdges(e)
   }
 
   _findEdges(e: PointerEvent): Edges | null {
-    const { left, top, width, height } = this.getRect()
+    if (this._held) return this._held
+    const { left, top, width: w, height: h } = this.getRect()
     const { handleSize = 10, edges = { top: true, right: true, bottom: true, left: true } } = this._resize
-    const x = e.clientX - left
-    const y = e.clientY - top
+    let [x, y, width, height] = [e.clientX - left, e.clientY - top, w, h]
+    const m = (this._aim ??= this._matrix())
+    if (m && (m.b || m.c || m.a < 0 || m.d < 0)) {
+      // Turned or mirrored: measure along its own sides, from the centre, which stays the centre.
+      const p = turned(m.inverse(), x - w / 2, y - h / 2)
+      const across = Math.hypot(m.a, m.b)
+      const along = Math.hypot(m.c, m.d)
+      width = this._element.offsetWidth * across
+      height = this._element.offsetHeight * along
+      x = p.x * across + width / 2
+      y = p.y * along + height / 2
+    }
     // Without a pointer it grows from its bottom right corner.
     const keys = this._virtual
     const on = (edge: Edge | undefined, near: boolean) =>
@@ -137,7 +220,9 @@ export class Resizable extends Pointrix {
     const vertical = top ? 'top' : bottom ? 'bottom' : ''
     const horizontal = left ? 'left' : right ? 'right' : ''
     const name = vertical && horizontal ? `${vertical}-${horizontal}` : vertical || horizontal
-    const cursor = !horizontal ? 'ns' : !vertical ? 'ew' : top === left ? 'nwse' : 'nesw'
+    const way = turned(this._aim ?? ({ a: 1, b: 0, c: 0, d: 1 } as DOMMatrix), +right - +left, +bottom - +top)
+    const eighth = Math.round((Math.atan2(way.y, way.x) / Math.PI) * 4 + 8) % 4
+    const cursor = ['ew', 'nwse', 'ns', 'nesw'][eighth]
     style.cursor = this._resize.cursorChecker?.(name) ?? `${cursor}-resize`
   }
 
@@ -155,6 +240,7 @@ export class Resizable extends Pointrix {
     this._startStyle = { width, height, transform }
     const { x, y } = render ? this._place : readPlacement(el, this._place)
     this._from = { x, y }
+    this._turn = render || this._resize.rectChecker ? null : turnOf(el, this._place.rest)
     // Custom geometry knows nothing of the page, and is never mixed with real measurements.
     if (!this._resize.rectChecker)
       this._space.capture(
@@ -164,10 +250,11 @@ export class Resizable extends Pointrix {
         // Growing moves the centre by half as much.
         render
           ? null
-          : () => ({
-              x: this._place.x - x + (this._size.width - this._startSize.width) / 2,
-              y: this._place.y - y + (this._size.height - this._startSize.height) / 2,
-            }),
+          : () => {
+              const half = this._reach(this._size, 0.5, 0.5)
+              const was = this._reach(this._startSize, 0.5, 0.5)
+              return { x: this._place.x - x + half.x - was.x, y: this._place.y - y + half.y - was.y }
+            },
       )
 
     const rect = this.getRect()
@@ -221,12 +308,23 @@ export class Resizable extends Pointrix {
     this._resize.onResizeMove?.(this._toResizeEvent(e))
   }
 
+  /** Where a point of the box is, given as shares of its size, when the box is at position 0. */
+  _reach({ width, height }: Size, x: number, y: number): Point {
+    const t = this._turn
+    if (!t) return { x: width * x, y: height * y }
+    const { origin: o, undo, rest } = t
+    const p = turned(undo, o.x * width, o.y * height)
+    const q = turned(rest, (x - o.x) * width, (y - o.y) * height)
+    return { x: p.x + q.x, y: p.y + q.y }
+  }
+
   /** Resize as if the pointer had moved this far. */
   _pull(total: Point, velocity: Point, pointer: Point | null): void {
     const f = this._edges!
     const { _ratio: ratio, _startSize: start, _from: from, _place: place, _size: size } = this
     const { invert, grid, modifiers } = this._resize
-    const moved = this._space.toLocal(total.x, total.y)
+    let moved = this._space.toLocal(total.x, total.y)
+    if (this._turn) moved = turned(this._turn.rest.inverse(), moved.x, moved.y)
 
     let width = start.width + (f.right ? moved.x : f.left ? -moved.x : 0)
     let height = start.height + (f.bottom ? moved.y : f.top ? -moved.y : 0)
@@ -265,20 +363,22 @@ export class Resizable extends Pointrix {
     size.height = clamp(height, minH, maxH)
 
     // The edge that is not being dragged stays where it is, whatever the limits did to the size.
-    const fromRight = f.left !== flipX
-    const fromBottom = f.top !== flipY
-    place.x = from.x + (f.left ? start.width : 0) - (fromRight ? size.width : 0)
-    place.y = from.y + (f.top ? start.height : 0) - (fromBottom ? size.height : 0)
+    const still = (s: Size) => this._reach(s, +(f.left !== flipX), +(f.top !== flipY))
+    const was = this._reach(start, +f.left, +f.top)
+    const now = still(size)
+    place.x = from.x + was.x - now.x
+    place.y = from.y + was.y - now.y
 
     if (modifiers?.length) {
       const c = this._fillContext(velocity, moved, pointer)
       for (const modifier of modifiers) {
         const { x, y } = c.position
-        const { width: w, height: h } = c.size!
+        const before = still(c.size!)
         modifier.modify(c)
         // One that only knows sizes leaves it to us to keep the far edge in place.
-        if (fromRight && c.position.x === x) c.position.x += w - c.size!.width
-        if (fromBottom && c.position.y === y) c.position.y += h - c.size!.height
+        const after = still(c.size!)
+        if (c.position.x === x) c.position.x += before.x - after.x
+        if (c.position.y === y) c.position.y += before.y - after.y
       }
       Object.assign(place, c.position)
       Object.assign(size, c.size)
@@ -346,7 +446,7 @@ export class Resizable extends Pointrix {
 
   /** Go on with the speed of the release. Returns false if it was too slow for that. */
   _throw(total: Point, v: Point): boolean {
-    const stop = coast(
+    const end = coast(
       v,
       this._resize.momentum,
       (dt) => {
@@ -356,9 +456,9 @@ export class Resizable extends Pointrix {
       },
       () => this._halt!(),
     )
-    if (!stop) return false
+    if (!end) return false
     this._halt = () => {
-      stop()
+      end()
       this._halt = undefined
       this._rest()
     }
@@ -397,6 +497,7 @@ export class Resizable extends Pointrix {
     super.updateOptions({ ...partial, threshold: 0 })
     const { modifiers } = this._resize
     Object.assign(this._resize, partial)
+    if (['edges', 'aria', 'keyboard'].some((k) => k in partial)) this._describe()
     if (this._active && this._edges && this._resize.modifiers !== modifiers) {
       runModifiers(modifiers, 'onEnd', this._context)
       runModifiers(this._resize.modifiers, 'onStart', this._context)
@@ -408,6 +509,8 @@ export class Resizable extends Pointrix {
     super.destroy()
     this._halt?.()
     this._hover.abort()
+    this._keys.abort()
+    for (const el of this._handles) clearHandleAttrs(el)
     this._space.release()
     this._showCursor(null)
     this._element.style.willChange = ''

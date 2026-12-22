@@ -3,8 +3,8 @@
 Drag, drop, resize, sort and pinch for the web, with no dependencies.
 
 - **Feels right.** Elements stay under the pointer inside scaled, rotated and scrolling parents, keep their own rotation and scale, and go back when a drag is cancelled.
-- **Works without a mouse.** Every draggable and sortable can be moved with the keyboard, and says so to screen readers.
-- **Small.** 8.9 KB gzipped for dragging, 13.6 KB for sortable lists and grids, 25.2 KB for everything.
+- **Works without a mouse.** Dragging, sorting and resize handles work with the keyboard, and tell screen readers what happens.
+- **Small.** 8.9 KB gzipped for dragging, 13.6 KB for sortable lists and grids, 26.1 KB for everything.
 - **Fast.** The least main-thread work per frame of the libraries we [measured](#benchmarks), from single drags to lists of 1,000.
 - **At home in your framework.** Bindings for [React](#react), [Vue](#vue-3), [Svelte](#svelte), [Solid](#solid) and [barq](#barq).
 
@@ -235,6 +235,8 @@ Extends `PointrixOptions` plus:
 | ------------------------ | ------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `edges`                  | `{top?, right?, bottom?, left?}`                  | all `true` | What can be dragged. `true` is the border itself. A selector or an element inside makes that the handle: `{ right: '.grip', bottom: '.grip' }`. |
 | `handleSize`             | `number`                                          | `10`       | Pixel width of the resize handle area                                                                                                           |
+| `keyboard`               | `boolean \| {step?, largeStep?, keys?}`           | `true`     | Arrows on a focused handle resize. Needs handles that are elements.                                                                             |
+| `aria`                   | `boolean`                                         | `true`     | Make those handles focusable and name their role                                                                                                |
 | `minWidth` / `minHeight` | `number`                                          | `50`       | Minimum dimensions                                                                                                                              |
 | `maxWidth` / `maxHeight` | `number`                                          | `Infinity` | Maximum dimensions                                                                                                                              |
 | `aspectRatio`            | `number \| 'preserve'`                            | —          | Lock aspect ratio (number or preserve current)                                                                                                  |
@@ -245,6 +247,8 @@ Extends `PointrixOptions` plus:
 | `cursorChecker`          | `(edge: string \| null) => string`                | —          | Custom cursor per edge                                                                                                                          |
 | `momentum`               | `boolean \| {friction?, minSpeed?, minVelocity?}` | `false`    | Go on after a quick release. `onResizeSettle` follows when it rests.                                                                            |
 | `render`                 | `(rect, element) => void`                         | —          | Show the size yourself. The element is then not touched.                                                                                        |
+
+Elements that are turned or mirrored, or are inside something that is, resize along their own sides, and the opposite corner stays in place.
 
 ### Event type
 
@@ -848,7 +852,9 @@ Pass `aria: false` to any factory to disable ARIA management for that instance.
 | Shift with arrows | move by `keyboard.largeStep`              |                                          |
 | Escape            | put back                                  | put back                                 |
 
-Tabbing away drops. Links, buttons and fields keep their own keys. Resizing has no keyboard control yet, so offer another way to change the size, such as number fields.
+Tabbing away drops. Links, buttons and fields keep their own keys.
+
+A resize handle that is an element of your own can be focused, and arrows move it, further with Shift. Each press is a resize of its own, and the new size is announced. Borders without a handle cannot be focused, so give keyboard users handles, and each an `aria-label`.
 
 ### Draggable ARIA
 
@@ -904,6 +910,8 @@ setMessages({
   zone: 'Ablagefläche',
   draggable: 'verschiebbar',
   sortable: 'sortierbar',
+  handle: 'Griff zum Ändern der Größe',
+  resized: (width, height) => `${width} mal ${height}`,
   item: (pos) => `Element ${pos}`,
 })
 ```
@@ -919,12 +927,12 @@ What an app ships for one import, minified and gzipped, shared parts included. `
 | Import                          |    Size |
 | ------------------------------- | ------: |
 | `pointrix/gesture`              |  4.1 KB |
-| `pointrix/resize`               |  7.1 KB |
+| `pointrix/resize`               |  9.1 KB |
 | `pointrix/drag`                 |  8.9 KB |
 | `useDraggable` from any binding |  9.4 KB |
 | `pointrix/sortable`             | 13.6 KB |
 | drag, dropzone and sortable     | 18.0 KB |
-| everything                      | 25.2 KB |
+| everything                      | 26.1 KB |
 
 Sub-paths share their common parts, and importing one thing from `pointrix` costs the same as importing it from its sub-path.
 
