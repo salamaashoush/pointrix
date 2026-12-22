@@ -35,6 +35,9 @@ bun run typecheck && bun run lint && bun run format:check
 - `src/dropzone.ts`: zones and their manager. `drops.ts` connects it to `drag.ts` only once a zone exists.
 - `src/sortable-core.ts` is the sortable. `sortable.ts` adds auto-scroll, and `lists.ts` lets draggables in.
 - `src/rotate.ts`, `select.ts`, `viewport.ts`, `canvas.ts`: tools for editors, each an entry. `canvas.ts` is a `Draggable` whose place comes from an object, through a camera.
+- `src/scene.ts`: things that are drawn, for `select.ts`, `group.ts`, `canvas.ts` and the `guides` modifier in place of elements.
+- `src/group.ts`: the frame around what is chosen, which moves, resizes and turns it as one box. `arrange.ts` lines things up and is only arithmetic.
+- `src/virtual.ts`, `native.ts`, `gamepad.ts`: long lists, files and other windows, game controllers.
 - `src/overlay.ts`: the copy in the top layer. Only apps that import it ship it, so the classes know it by its type alone.
 - `src/visible.ts`: the part of an element that scrollers and iframes leave visible.
 - Sorting: lists and grids. One `Pointrix` on the container serves every item, and everything about a running sort lives in `_sort`.

@@ -30,6 +30,10 @@ draggable('#ship', {
 
 A handle that is an element of your own takes focus, and arrows move it. Each press is a resize of its own, and the new size is announced. The handle of a `rotatable` works the same way, and the angle is announced. A border without a handle cannot take focus, so give keyboard users handles, each with an `aria-label`.
 
+### Choosing several
+
+The items of a `selectable` take the focus. Space or Enter chooses the one that has it, and Shift adds it to the others. With a [`group`](group.md) around them, arrows move all that is chosen. What is [drawn](canvas.md#keys-and-screen-readers) works the same way once it has a `label`.
+
 ## Draggable ARIA
 
 | Attribute              | Value                                     |
