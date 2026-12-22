@@ -198,3 +198,41 @@ test('code can drag an item by pixels, over another list too', async ({ page }) 
   })
   expect(got).toEqual([false, true, ['BC', 'XAY']])
 })
+
+test('an item can be dropped where another has just been taken away', async ({ page }) => {
+  await page.goto('/e2e/blank.html')
+  await page.waitForFunction(() => window.ready)
+  const found = await page.evaluate(async () => {
+    const errors: string[] = []
+    addEventListener('error', (e) => errors.push(e.message))
+    const [one, two] = [
+      list('ab', 'position:absolute;left:0;top:0;width:100px'),
+      list('cde', 'position:absolute;left:300px;top:0;width:100px'),
+    ]
+    for (const el of [one, two]) pointrix.sortable(el, { group: 'g', threshold: 0, holdDelay: 0 })
+    const send = (type: string, x: number, y: number, on: Element | Document = document) =>
+      on.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+    send('pointerdown', 50, 20, one.children[0])
+    send('pointermove', 350, 65)
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    // Both within one event, so nobody has been told of the first.
+    document.getElementById('d')!.remove()
+    send('pointerup', 350, 65)
+    await new Promise((r) => setTimeout(r, 400))
+    return { errors, two: [...two.children].map((el) => el.id).join('') }
+  })
+  expect(found.errors).toEqual([])
+  expect(found.two).toHaveLength(3)
+  expect(found.two).toContain('a')
+})
