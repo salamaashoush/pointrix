@@ -4,7 +4,7 @@ Drag, drop, resize, rotate, sort and pinch for the web, with no dependencies.
 
 **[Try it](https://salamaashoush.github.io/pointrix/)** · [Examples](https://salamaashoush.github.io/pointrix/examples/) · [Docs](https://salamaashoush.github.io/pointrix/docs/getting-started/) · [Changelog](CHANGELOG.md)
 
-[![A shape sorter: five toy shapes, and a box with a hole for each](site/public/og.png)](https://salamaashoush.github.io/pointrix/)
+[![Glossy 3D objects beside the words: Make anything movable](site/public/og.png)](https://salamaashoush.github.io/pointrix/)
 
 > The `main` branch and the docs are at 2.0, which is not on npm yet. `npm install pointrix` still gives you 1.1.0.
 

@@ -182,7 +182,7 @@ function paint(): void {
     context.roundRect(n.x, n.y, WIDTH, HEAD - 8, [12, 12, 0, 0])
     context.fill()
     context.fillStyle = '#131316'
-    context.font = "650 15px 'Archivo Variable', sans-serif"
+    context.font = "600 15px 'Geist Variable', sans-serif"
     context.textBaseline = 'middle'
     context.fillText(n.name, n.x + 12, n.y + (HEAD - 8) / 2)
     if (n === focused) {

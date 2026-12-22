@@ -18,60 +18,70 @@ async function carry(page: Page, what: Locator, to: Locator) {
   await page.mouse.up()
 }
 
-test('every shape goes in its hole, and only there', async ({ page }) => {
+/** Which of red, green and blue is strongest at a place on the screen, as what is drawn has no elements. */
+async function hue(page: Page, x: number, y: number) {
+  const shot = await page.screenshot({ clip: { x: x - 2, y: y - 2, width: 4, height: 4 } })
+  return page.evaluate(async (data) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${data}`
+    await image.decode()
+    const c = document.createElement('canvas').getContext('2d')!
+    c.drawImage(image, 0, 0)
+    const [r, g, b] = c.getImageData(1, 1, 1, 1).data
+    return Math.max(r, g, b) - Math.min(r, g, b) < 40 ? 'none' : r > b ? 'red' : 'blue'
+  }, shot.toString('base64'))
+}
+/** The blue ball at the top of the page, once it has arrived. */
+async function ball(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('')
-  const piece = (n: string) => page.locator(`.piece.${n}`)
-  const hole = (n: string) => page.locator(`.hole.${n}`)
+  test.skip((await page.locator('.hero.no-webgl').count()) > 0, 'no WebGL here')
+  const { width, height } = (await page.locator('.hero canvas').boundingBox())!
+  const wide = width > 900
+  const from = [width * (wide ? 0.79 : 0.21), height * (wide ? 0.23 : 0.17)] as const
+  await expect.poll(() => hue(page, ...from), { timeout: 15_000 }).toBe('blue')
+  return { from, width, height }
+}
 
-  await carry(page, piece('circle'), hole('square'))
-  await expect(piece('circle')).toBeVisible()
-  await expect(hole('square')).not.toHaveClass(/full/)
-  await expect.poll(() => piece('circle').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41)).toBe(0)
-  await page.waitForTimeout(600)
-
-  for (const n of ['circle', 'square', 'triangle', 'star', 'arch']) {
-    await carry(page, piece(n), hole(n))
-    await expect(hole(n)).toHaveClass(/full/)
-    await expect(piece(n)).toBeHidden()
-  }
-  await page.getByRole('button', { name: 'Tip it out' }).click()
-  await expect(page.locator('.piece:visible')).toHaveCount(5)
-  await expect(page.locator('.hole.full')).toHaveCount(0)
+test('an object at the top of the page can be dragged', async ({ page }) => {
+  const { from, width, height } = await ball(page)
+  const to = [width * 0.3, height * 0.45] as const
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps: 8 })
+  await page.waitForTimeout(350)
+  await page.mouse.up()
+  await expect(page.locator('.hero')).toHaveClass(/touched/)
+  await expect.poll(() => hue(page, ...to), { timeout: 15_000 }).toBe('blue')
+  await expect.poll(() => hue(page, ...from), { timeout: 15_000 }).not.toBe('blue')
 })
 
-test('a thrown shape falls into the hole it stops over', async ({ page }) => {
+test('an object at the top of the page can be moved with the keyboard', async ({ page }) => {
+  const { from } = await ball(page)
+  await page.locator('.hero canvas button', { hasText: 'Blue ball' }).focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
+  await expect.poll(() => hue(page, from[0], from[1] + 160), { timeout: 15_000 }).toBe('blue')
+})
+
+test('a letter of the name can be pulled out, and goes back', async ({ page }) => {
   await page.goto('')
-  // Let go just before the hole, still moving, so that it slides in.
-  const circle = page.locator('.piece.circle')
-  const [x, y] = await centre(circle)
-  const [tx, ty] = await centre(page.locator('.hole.circle'))
-  const at = (share: number) => [x + (tx - x) * share, y + (ty - y) * share] as const
+  const letter = page.locator('.letters span').nth(1)
+  await letter.scrollIntoViewIfNeeded()
+  const [x, y] = await centre(letter)
   await page.mouse.move(x, y)
   await page.mouse.down()
-  for (let i = 1; i <= 40; i++) {
-    await page.mouse.move(...at(i * 0.0225))
-    await page.evaluate(() => new Promise(requestAnimationFrame))
-  }
-  await page.waitForTimeout(110)
+  await page.mouse.move(x + 40, y - 60, { steps: 6 })
+  await expect.poll(async () => Math.round((await centre(letter))[1] - y)).toBeLessThan(-40)
   await page.mouse.up()
-  await expect(page.locator('.hole.circle')).toHaveClass(/full/)
+  await expect.poll(async () => Math.round((await centre(letter))[1] - y)).toBe(0)
 })
 
-test('a shape can be put in with the keyboard', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
+test('the list beside the code says what it would save', async ({ page }) => {
   await page.goto('')
-  const star = page.getByRole('button', { name: 'Black star' })
-  const [x, y] = await centre(star)
-  const [tx, ty] = await centre(page.locator('.hole.star'))
-  await star.focus()
-  await page.keyboard.press('Space')
-  for (let i = 0; i < Math.round(Math.abs(tx - x) / 24); i++)
-    await page.keyboard.press(tx > x ? 'ArrowRight' : 'ArrowLeft')
-  for (let i = 0; i < Math.round(Math.abs(ty - y) / 24); i++)
-    await page.keyboard.press(ty > y ? 'ArrowDown' : 'ArrowUp')
-  await page.keyboard.press('Space')
-  await expect(page.locator('.hole.star')).toHaveClass(/full/)
-  await expect(page.locator('.piece:focus')).toHaveCount(1)
+  const list = page.locator('.tasks')
+  await list.getByText('Pack the tent').focus()
+  for (const key of ['Space', 'ArrowDown', 'Space']) await page.keyboard.press(key)
+  await expect(page.locator('.beside output')).toHaveText("save(['lamp', 'tent', 'matches', 'bottles', 'map'])")
 })
 
 test('the options change the code and the movement', async ({ page }) => {

@@ -146,7 +146,7 @@ function board(root: HTMLElement): void {
         .join('')}
       <div class="tools">
         <div class="card new" aria-label="New card">New card</div>
-        <div class="bin" role="img" aria-label="Bin"><svg viewBox="0 0 64 72" aria-hidden="true"><g class="flap"><path d="M6 14h52v8H6z"/><path d="M24 6h16v8H24z"/></g><path d="M10 28h44l-4 40H14z"/></svg></div>
+        <div class="bin" role="img" aria-label="Bin"><svg viewBox="0 0 64 72" aria-hidden="true"><g class="flap"><rect x="6" y="14" width="52" height="7" rx="3.500"/><rect x="24" y="7" width="16" height="9" rx="3"/></g><path d="M11 27h42l-3.200 36a6 6 0 0 1-6 5.500H20.200a6 6 0 0 1-6-5.500z"/></svg></div>
       </div>
     </div>`,
   )
@@ -271,6 +271,21 @@ function gesture(root: HTMLElement): void {
   })
 }
 
+function tasks(root: HTMLElement): void {
+  const all = ['Pack the tent', 'Charge the lamp', 'Buy matches', 'Fill the bottles', 'Find the map']
+  const $ = html(
+    root,
+    `<ul class="tasks" aria-label="Tasks">${all.map((t) => `<li class="card" data-id="${t.split(' ').at(-1)}">${t}</li>`).join('')}</ul><output></output>`,
+  )
+  const save = (order: readonly unknown[]) => ($('output').textContent = `save(['${order.join("', '")}'])`)
+  sortable($('ul'), {
+    id: (el) => el.dataset.id!,
+    dragClass: 'lifted',
+    onSortEnd: ({ order }) => save(order!),
+  })
+  save(all.map((t) => t.split(' ').at(-1)))
+}
+
 function swipe(root: HTMLElement): void {
   const rows = ['Milk', 'Bread', 'Apples', 'Coffee']
   html(
@@ -374,6 +389,7 @@ const DEMOS: Record<string, (root: HTMLElement) => void> = {
   puzzle,
   gesture,
   swipe,
+  tasks,
   rotate,
   select,
   viewport: pan,

@@ -1,11 +1,14 @@
 import { Draggable, monitor } from 'pointrix'
 import { copyButton } from './code'
 import { mountDemos } from './demos'
-import { sorter } from './sorter'
+import { hero } from './hero'
+import { letters } from './letters'
 
-sorter(document.getElementById('sorter')!)
+letters(document.getElementById('letters')!)
 mountDemos()
 copyButton(document.getElementById('copy')!, () => 'npm install pointrix')
+const stage = document.getElementById('hero')!
+hero(stage, stage.querySelector('canvas')!)
 
 // What the hand is doing, from the library's own page-wide events.
 const readout = document.getElementById('readout')!
