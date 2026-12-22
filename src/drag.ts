@@ -12,7 +12,7 @@ import { coast } from './coast'
 import type { Momentum } from './coast'
 import { drops } from './drops'
 import type { Overlay, Preview } from './overlay'
-import type { Guest } from './sortable'
+import type { Guest, Visit } from './lists'
 import { setDraggableAttrs, setDraggingAttrs, clearDraggableAttrs, announce, getMessages } from './aria'
 
 export interface DragOptions extends PointrixOptions {
@@ -43,10 +43,11 @@ export interface DragOptions extends PointrixOptions {
   /** Take part in drop zones (default false). */
   droppable?: boolean
   /**
-   * Can be dropped into every `Sortable` of this group. The element stays, and
-   * the list gets a copy, or with `updateDOM: false` only the `onAdd` event.
+   * Can be dropped into lists. Pass `lists('name')` from `pointrix/lists`, with
+   * the `group` of the lists. The element stays, and the list gets a copy, or
+   * with `updateDOM: false` only the `onAdd` event.
    */
-  group?: string
+  into?: Visit
   /** Anything that drop zones and lists should know about this element. */
   data?: unknown
   /** Class on the element while it is dragged. */
@@ -275,7 +276,7 @@ export class Draggable extends Pointrix {
 
   _onStart(e: InteractionEvent): void {
     const el = this._element
-    const { aria, onDragStart, droppable, axis, render, overlay, group, data, dragClass } = this._drag
+    const { aria, onDragStart, droppable, axis, render, overlay, into, data, dragClass } = this._drag
     const said = aria !== false && !this._quiet
     if (said) {
       setDraggingAttrs(el, true)
@@ -307,7 +308,7 @@ export class Draggable extends Pointrix {
     onDragStart?.(this._toDragEvent(e, 0, 0))
     const onMoved = () => this._invalidate()
     if (droppable && this._active) drops.manager?.onDragStart(el, { data, aria: said, onMoved })
-    if (group && this._active) this._guest = drops.visit?.(el, group, data)
+    if (this._active) this._guest = into?.(el, data)
   }
 
   _onMove(e: InteractionEvent): void {
@@ -380,6 +381,7 @@ export class Draggable extends Pointrix {
     const event = this._toDragEvent(e, x - from.x, y - from.y)
     if (modifiers?.length) {
       const c = this._fillContext(v, x - from.x, y - from.y, null)
+      c.reverted = revert
       runModifiers(modifiers, 'onEnd', c)
       if (!cancelled) {
         const { position } = c

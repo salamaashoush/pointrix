@@ -21,6 +21,21 @@ export type { SortableOptions, SortEvent, SortStartEvent, SortTransferEvent } fr
 export { overlay } from './overlay'
 export type { Overlay, OverlayOptions, Preview } from './overlay'
 
+export { lists } from './lists'
+export type { Visit } from './lists'
+
+export { rotatable, Rotatable } from './rotate'
+export type { RotateEvent, RotateOptions } from './rotate'
+
+export { viewport, Viewport } from './viewport'
+export type { View, ViewportOptions } from './viewport'
+
+export { selectable, Selectable } from './select'
+export type { SelectOptions } from './select'
+
+export { canvasDrag, CanvasDrag } from './canvas'
+export type { Camera, CanvasDragEvent, CanvasDragOptions } from './canvas'
+
 export { swipeOf } from './swipe'
 export type { Swipe } from './swipe'
 

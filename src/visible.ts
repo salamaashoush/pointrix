@@ -68,7 +68,13 @@ export function toTop(el: Element): ((b: Box) => Box) | undefined {
   return map
 }
 
+/** The part of an element that shows, in its own window. */
+export function shownBox(el: HTMLElement, seen: Map<Element, Box | undefined>): Box {
+  return meet(el.getBoundingClientRect(), clip(el, seen))
+}
+
+/** The same in the outermost window it can reach. */
 export function visibleBox(el: HTMLElement, seen: Map<Element, Box | undefined>): Box {
-  const shown = meet(el.getBoundingClientRect(), clip(el, seen))
+  const shown = shownBox(el, seen)
   return toTop(el)?.(shown) ?? shown
 }

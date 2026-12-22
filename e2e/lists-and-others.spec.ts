@@ -73,7 +73,7 @@ test('a draggable is copied into a list, at the place it is over', async ({ page
     const el = box(400, 0, 'width:80px;height:40px')
     el.id = 'tool'
     el.textContent = 'new'
-    pointrix.draggable(el, { group: 'g', data: 7 })
+    pointrix.draggable(el, { into: pointrix.lists('g'), data: 7 })
   })
   await press(page, 440, 20, [100, 70])
   await expect(page.locator('ul .sortable-placeholder')).toHaveCount(1)
@@ -94,7 +94,7 @@ test('a list can refuse, and Escape leaves nothing behind', async ({ page }) => 
       accept: (_: any, from: any, data: any) => !from && data === 'ok',
     })
     pointrix.sortable(list('CD', 'width:200px;margin-top:100px'), { group: 'g' })
-    pointrix.draggable(box(400, 0), { group: 'g', data: 'no' })
+    pointrix.draggable(box(400, 0), { into: pointrix.lists('g'), data: 'no' })
   })
   await press(page, 450, 50, [100, 30])
   await expect(page.locator('.sortable-placeholder')).toHaveCount(0)

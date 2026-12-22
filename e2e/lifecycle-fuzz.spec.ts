@@ -259,7 +259,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
               ...o,
               modifiers,
               droppable: chance(0.7),
-              group: chance(0.4) ? 'g' : undefined,
+              into: chance(0.4) ? pointrix.lists('g') : undefined,
               overlay: preview(),
               render: chance(0.1) ? () => {} : undefined,
               startAxis: chance(0.1) ? pick(['x', 'y']) : undefined,

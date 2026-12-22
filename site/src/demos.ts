@@ -3,6 +3,7 @@ import {
   draggable,
   dropzone,
   gesturable,
+  lists,
   overlay,
   resizable,
   restrict,
@@ -123,7 +124,7 @@ function drag(root: HTMLElement): void {
 }
 
 function board(root: HTMLElement): void {
-  const lists: Array<[string, string[]]> = [
+  const columns: Array<[string, string[]]> = [
     ['To do', ['Water the plants', 'Fix the kitchen tap', 'Book the ferry']],
     ['Doing', ['Paint the fence']],
     ['Done', ['Call the bike shop', 'Return the ladder']],
@@ -132,7 +133,7 @@ function board(root: HTMLElement): void {
   const $ = html(
     root,
     `<div class="board">
-      ${lists
+      ${columns
         .map(
           ([title, cards], i) =>
             `<section><p class="title">${title} <span class="count"></span></p><ul aria-label="${title}" data-list="${i}">${cards.map(card).join('')}</ul></section>`,
@@ -166,7 +167,7 @@ function board(root: HTMLElement): void {
       },
     })
   }
-  draggable($('.new'), { group: `board-${ids++}`, overlay: lifted, dragClass: 'ghost' })
+  draggable($('.new'), { into: lists(`board-${ids++}`), overlay: lifted, dragClass: 'ghost' })
   dropzone($('.bin'), {
     hoverClass: 'open',
     onDrop: ({ draggable: item }) => {

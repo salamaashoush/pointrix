@@ -124,6 +124,16 @@
         "default": "./dist/pointrix-sortable.cjs"
       }
     },
+    "./sortable-core": {
+      "import": {
+        "types": "./dist/pointrix-sortable-core.d.mts",
+        "default": "./dist/pointrix-sortable-core.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-sortable-core.d.cts",
+        "default": "./dist/pointrix-sortable-core.cjs"
+      }
+    },
     "./overlay": {
       "import": {
         "types": "./dist/pointrix-overlay.d.mts",
@@ -132,6 +142,56 @@
       "require": {
         "types": "./dist/pointrix-overlay.d.cts",
         "default": "./dist/pointrix-overlay.cjs"
+      }
+    },
+    "./lists": {
+      "import": {
+        "types": "./dist/pointrix-lists.d.mts",
+        "default": "./dist/pointrix-lists.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-lists.d.cts",
+        "default": "./dist/pointrix-lists.cjs"
+      }
+    },
+    "./rotate": {
+      "import": {
+        "types": "./dist/pointrix-rotate.d.mts",
+        "default": "./dist/pointrix-rotate.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-rotate.d.cts",
+        "default": "./dist/pointrix-rotate.cjs"
+      }
+    },
+    "./viewport": {
+      "import": {
+        "types": "./dist/pointrix-viewport.d.mts",
+        "default": "./dist/pointrix-viewport.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-viewport.d.cts",
+        "default": "./dist/pointrix-viewport.cjs"
+      }
+    },
+    "./select": {
+      "import": {
+        "types": "./dist/pointrix-select.d.mts",
+        "default": "./dist/pointrix-select.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-select.d.cts",
+        "default": "./dist/pointrix-select.cjs"
+      }
+    },
+    "./canvas": {
+      "import": {
+        "types": "./dist/pointrix-canvas.d.mts",
+        "default": "./dist/pointrix-canvas.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-canvas.d.cts",
+        "default": "./dist/pointrix-canvas.cjs"
       }
     },
     "./modifiers": {

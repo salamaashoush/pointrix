@@ -413,6 +413,7 @@ export class Resizable extends Pointrix {
     const { modifiers, onResizeEnd, render } = this._resize
     const { _place: place, _size: size } = this
     const c = this._fillContext({ x: 0, y: 0 }, { x: 0, y: 0 }, null)
+    c.reverted = revert
     runModifiers(modifiers, 'onEnd', c)
     if (revert) {
       Object.assign(size, this._startSize)

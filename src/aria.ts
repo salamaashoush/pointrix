@@ -24,6 +24,7 @@ export interface AriaMessages {
   handle: string
   /** The size after a handle was moved with the keyboard, in pixels. */
   resized: (width: number, height: number) => string
+  turned: (degrees: number) => string
   /** Stands in for the label of an item without text. */
   item: (position: number) => string
 }
@@ -45,6 +46,7 @@ const defaultMessages: AriaMessages = {
   sortable: 'sortable',
   handle: 'resize handle',
   resized: (width, height) => `${width} by ${height}`,
+  turned: (degrees) => `${degrees} degrees`,
   item: (pos) => `Item ${pos}`,
 }
 
