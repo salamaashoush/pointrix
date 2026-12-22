@@ -1,12 +1,12 @@
 # pointrix
 
-Ultra-fast, zero-dependency drag / resize / gesture library for modern browsers. Drop-in alternative to interact.js with a fraction of the bundle size and faster per-event hot path.
+Drag, drop, resize, sort and pinch for the web, with no dependencies.
 
-- **14.4 KB gzipped** full bundle (2.5 KB gzipped for just pointer tracking). interact.js is ~100 KB gzipped.
-- **13–15× faster synchronous event-dispatch cost** than interact.js in real Chromium (see [Benchmarks](#benchmarks)).
-- Tree-shakeable sub-path exports: pull in only `drag`, only `sortable`, only React, etc.
-- Zero runtime dependencies. Zero global state.
-- TypeScript-first, ESM + CJS, strict typing throughout.
+- **Feels right.** Elements stay under the pointer inside scaled, rotated and scrolling parents, keep their own rotation and scale, and go back when a drag is cancelled.
+- **Works without a mouse.** Every draggable and sortable can be moved with the keyboard, and says so to screen readers.
+- **Small.** 8.9 KB gzipped for dragging, 13.6 KB for sortable lists and grids, 25.2 KB for everything.
+- **Fast.** The least main-thread work per frame of the libraries we [measured](#benchmarks), from single drags to lists of 1,000.
+- **At home in your framework.** Bindings for [React](#react), [Vue](#vue-3), [Svelte](#svelte), [Solid](#solid) and [barq](#barq).
 
 ## Contents
 
@@ -22,8 +22,7 @@ Ultra-fast, zero-dependency drag / resize / gesture library for modern browsers.
 - [Custom geometry: `rectChecker` and `origin`](#custom-geometry-rectchecker-and-origin)
 - [Imperative API: cancel, updateOptions, startFromEvent](#imperative-api)
 - [Interactable (combined)](#interactable-combined)
-- [React integration](#react-integration)
-- [Vue 3 integration](#vue-3-integration)
+- [Frameworks](#frameworks)
 - [Accessibility](#accessibility)
 - [Bundle sizes and tree-shaking](#bundle-sizes-and-tree-shaking)
 - [Benchmarks](#benchmarks)
@@ -64,36 +63,41 @@ Every factory accepts an `HTMLElement` or a CSS selector string. Every instance 
 
 `PointrixOptions` is the base shape every interaction inherits (Draggable, Resizable, Gesturable).
 
-| Option           | Type                                | Default   | Description                                                                                                                                                             |
-| ---------------- | ----------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `threshold`      | `number`                            | `3`       | Pixels of movement before the interaction starts                                                                                                                        |
-| `preventScroll`  | `boolean`                           | `true`    | `preventDefault()` on pointermove to block touch scroll. When `false`, the library registers a passive pointermove listener (faster scroll on non-interacting regions). |
-| `holdDelay`      | `number`                            | `0`       | Pointer must be held this long (ms) before the interaction starts                                                                                                       |
-| `holdDuration`   | `number`                            | `600`     | Time in ms before `onHold` fires (pointer stationary, no interaction yet)                                                                                               |
-| `doubleTapDelay` | `number`                            | `300`     | Max ms between taps to register a double-tap                                                                                                                            |
-| `mouseButtons`   | `number`                            | `0` (any) | Bitmask: `1` = left, `2` = right, `4` = middle                                                                                                                          |
-| `allowFrom`      | `string`                            | —         | CSS selector — only start when the pointer target matches                                                                                                               |
-| `ignoreFrom`     | `string`                            | —         | CSS selector — never start when the pointer target matches                                                                                                              |
-| `touchAction`    | `string`                            | `'none'`  | CSS `touch-action` applied to the element                                                                                                                               |
-| `styleCursor`    | `boolean`                           | `true`    | Whether to set cursor styles automatically                                                                                                                              |
-| `rectChecker`    | `(el) => DOMRect`                   | —         | Custom geometry resolver (see [Custom geometry](#custom-geometry-rectchecker-and-origin))                                                                               |
-| `origin`         | `HTMLElement \| 'parent' \| {x, y}` | —         | Translate pointer coords relative to this element/offset                                                                                                                |
-| `onStart`        | `(event) => void`                   | —         | Interaction started                                                                                                                                                     |
-| `onMove`         | `(event) => void`                   | —         | Pointer moved during an active interaction                                                                                                                              |
-| `onEnd`          | `(event) => void`                   | —         | Interaction ended                                                                                                                                                       |
-| `onCancel`       | `(event) => void`                   | —         | Interaction was cancelled via `.cancel()` or `enabled=false`                                                                                                            |
-| `onTap`          | `(event) => void`                   | —         | Pointer released without exceeding threshold                                                                                                                            |
-| `onDoubleTap`    | `(event) => void`                   | —         | Two taps within `doubleTapDelay` ms on the same target                                                                                                                  |
-| `onHold`         | `(event) => void`                   | —         | Pointer held stationary for `holdDuration` ms without starting an interaction                                                                                           |
+| Option           | Type                                | Default  | Description                                                                                                                                                                            |
+| ---------------- | ----------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threshold`      | `number \| {mouse?, touch?, pen?}`  | `3`      | Pixels of movement before the interaction starts                                                                                                                                       |
+| `preventScroll`  | `boolean`                           | `true`   | `preventDefault()` on pointermove to block touch scroll.                                                                                                                               |
+| `holdDelay`      | `number \| {mouse?, touch?, pen?}`  | `0`      | Hold this long (ms) to start. Moving earlier gives the gesture back to the browser. With `touchAction: 'pan-y'` and `{ touch: 250 }` a finger still scrolls and a mouse drags at once. |
+| `holdDuration`   | `number`                            | `600`    | Time in ms before `onHold` fires (pointer stationary, no interaction yet)                                                                                                              |
+| `holdRepeat`     | `number`                            | `0`      | Call `onHold` again every so many ms while the pointer stays                                                                                                                           |
+| `doubleTapDelay` | `number`                            | `300`    | Max ms between taps to register a double-tap                                                                                                                                           |
+| `mouseButtons`   | `number`                            | main     | Bitmask: `1` = left, `2` = right, `4` = middle, `0` = any. Only the main button by default.                                                                                            |
+| `preventClick`   | `boolean`                           | `true`   | Swallow the click after a drag, so links and buttons do not activate                                                                                                                   |
+| `signal`         | `AbortSignal`                       | —        | Destroy the instance when the signal aborts                                                                                                                                            |
+| `allowFrom`      | `string`                            | —        | CSS selector — only start when the pointer target matches                                                                                                                              |
+| `ignoreFrom`     | `string`                            | —        | CSS selector — never start when the pointer target matches                                                                                                                             |
+| `touchAction`    | `string`                            | `'none'` | CSS `touch-action` applied to the element                                                                                                                                              |
+| `styleCursor`    | `boolean`                           | `true`   | Whether to set cursor styles automatically                                                                                                                                             |
+| `rectChecker`    | `(el) => DOMRect`                   | —        | Custom geometry resolver (see [Custom geometry](#custom-geometry-rectchecker-and-origin))                                                                                              |
+| `origin`         | `HTMLElement \| 'parent' \| {x, y}` | —        | Translate pointer coords relative to this element/offset                                                                                                                               |
+| `onStart`        | `(event) => void`                   | —        | Interaction started                                                                                                                                                                    |
+| `onMove`         | `(event) => void`                   | —        | Pointer moved during an active interaction                                                                                                                                             |
+| `onEnd`          | `(event) => void`                   | —        | Interaction ended                                                                                                                                                                      |
+| `onCancel`       | `(event) => void`                   | —        | Interaction was cancelled: Escape, `.cancel()`, `enabled = false`, or the browser took the pointer. `onEnd` follows with `event.cancelled` set.                                        |
+| `onTap`          | `(event) => void`                   | —        | Pointer released without exceeding threshold                                                                                                                                           |
+| `onDoubleTap`    | `(event) => void`                   | —        | Two taps within `doubleTapDelay` ms on the same target                                                                                                                                 |
+| `onHold`         | `(event) => void`                   | —        | Pointer held stationary for `holdDuration` ms without starting an interaction                                                                                                          |
 
 Every instance exposes:
 
 - `.destroy()` — remove all listeners and state.
-- `.cancel()` — force-end the current interaction (fires `onCancel` and `onEnd`).
+- `.cancel(revert?)`: end the current interaction without dropping. `cancel(true)` also puts the element back, as Escape does.
 - `.enabled` (get/set) — toggle responsiveness. Setting to `false` during an interaction cancels it.
 - `.interacting` (get) — `true` while an interaction is active.
 - `.updateOptions(partial)` — swap options without tearing down the instance.
 - `.startFromEvent(pointerEvent)` — programmatically start an interaction from a captured PointerEvent.
+- `.grab()`, `.moveBy(dx, dy)`, `.release()`: drive it without a pointer.
+- `.reflow()`: run the modifiers again where the element is.
 
 See [Imperative API](#imperative-api) for details.
 
@@ -105,6 +109,20 @@ import { setMaxInteractions, getActiveInteractionCount } from 'pointrix'
 setMaxInteractions(2) // Cap concurrent drags/resizes/gestures across the whole page.
 getActiveInteractionCount() // Current active count.
 ```
+
+`monitor` hears of every interaction on the page, whoever started it:
+
+```ts
+import { monitor } from 'pointrix'
+
+const stop = monitor({
+  onStart: (event, instance) => document.body.classList.add('busy'),
+  onEnd: (event, instance) => document.body.classList.remove('busy'),
+  onOver: (zone, draggable) => console.log(zone?.id),
+})
+```
+
+Events are reused from frame to frame, so copy what you want to keep. `event.originalEvent` is the latest real pointer event, with its `shiftKey` and `pointerType`. `swipeOf(event)` tells an end event's direction, angle and speed, or null if it was no swipe.
 
 ---
 
@@ -118,28 +136,38 @@ import { draggable } from 'pointrix/drag'
 
 Extends `PointrixOptions` plus:
 
-| Option          | Type                                                        | Default | Description                                                                                                                                                                       |
-| --------------- | ----------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `axis`          | `'x' \| 'y' \| 'xy' \| 'auto'`                              | `'xy'`  | Constrain movement. `'auto'` locks to whichever axis the user moves first (decided once per drag).                                                                                |
-| `handle`        | `string \| HTMLElement`                                     | —       | Only start drag when pointer is inside this element/selector                                                                                                                      |
-| `bounds`        | `'parent' \| HTMLElement \| {left?, top?, right?, bottom?}` | —       | Restrict movement within a region                                                                                                                                                 |
-| `grid`          | `{x: number, y: number}`                                    | —       | Snap position to a grid                                                                                                                                                           |
-| `momentum`      | `boolean \| {friction?, minSpeed?, minVelocity?}`           | `false` | Physics-based momentum after release. `friction` is remaining-velocity-per-second (0.95 = 5% loss/s). `minVelocity` (default 10 px/s) is required at lift-off to engage momentum. |
-| `droppable`     | `boolean`                                                   | `false` | Integrate with the [Dropzone](#dropzone) system                                                                                                                                   |
-| `modifiers`     | `Modifier[]`                                                | —       | Modifier chain applied each frame                                                                                                                                                 |
-| `cursorChecker` | `(action: 'idle' \| 'grab' \| 'grabbing') => string`        | —       | Custom cursor per drag state                                                                                                                                                      |
-| `aria`          | `boolean`                                                   | `true`  | Automatically apply ARIA attributes                                                                                                                                               |
+| Option          | Type                                                        | Default | Description                                                                                                                                    |
+| --------------- | ----------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `axis`          | `'x' \| 'y' \| 'xy' \| 'auto'`                              | `'xy'`  | Constrain movement. `'auto'` locks to whichever axis the user moves first (decided once per drag).                                             |
+| `startAxis`     | `'x' \| 'y'`                                                | —       | Start only when the first movement goes this way. Other movement is left to the page, or to a list around the element, as for rows that swipe. |
+| `handle`        | `string \| HTMLElement`                                     | —       | Only start drag when pointer is inside this element/selector                                                                                   |
+| `bounds`        | `'parent' \| HTMLElement \| {left?, top?, right?, bottom?}` | —       | Restrict movement within a region                                                                                                              |
+| `grid`          | `{x: number, y: number}`                                    | —       | Snap position to a grid                                                                                                                        |
+| `momentum`      | `boolean \| {friction?, minSpeed?, minVelocity?}`           | `false` | Keep moving after release. `friction` is the share of velocity left after one second (default 0.13, close to native scrolling).                |
+| `keyboard`      | `boolean \| {step?, largeStep?, keys?}`                     | `true`  | Space or Enter picks up and drops, arrows move, Shift moves further, Escape puts back. `keys` replaces the keys: `{ w: 'up', x: 'toggle' }`.   |
+| `droppable`     | `boolean`                                                   | `false` | Integrate with the [Dropzone](#dropzone) system                                                                                                |
+| `group`         | `string`                                                    | —       | Can be dropped into every [Sortable](#sortable) of this group                                                                                  |
+| `data`          | `unknown`                                                   | —       | Anything drop zones and lists should know                                                                                                      |
+| `dragClass`     | `string`                                                    | —       | CSS class while it is dragged                                                                                                                  |
+| `overlay`       | `Overlay`                                                   | —       | Drag a [copy in the top layer](#overlay) and leave the element                                                                                 |
+| `render`        | `(position, element) => void`                               | —       | Show the position yourself, on a canvas or with other styles. The element is then not moved, and momentum comes through here too.              |
+| `modifiers`     | `Modifier[]`                                                | —       | Modifier chain applied each frame                                                                                                              |
+| `cursorChecker` | `(action: 'idle' \| 'grab' \| 'grabbing') => string`        | —       | Custom cursor per drag state                                                                                                                   |
+| `aria`          | `boolean`                                                   | `true`  | Automatically apply ARIA attributes                                                                                                            |
 
 ### Event type
 
 ```ts
 interface DragEvent extends InteractionEvent {
+  x: number // Position of the element
+  y: number
   dx: number // Pointer delta since last frame
   dy: number
   totalX: number // Pointer delta since drag start
   totalY: number
   velocityX: number // px/s
   velocityY: number
+  over: HTMLElement | null // The drop zone it is over. In onDragEnd, the one that took the drop.
 }
 ```
 
@@ -163,11 +191,33 @@ import { snapGrid, inertia } from 'pointrix/modifiers'
 draggable('#card', {
   bounds: 'parent',
   axis: 'auto', // Lock to first-moved axis
-  momentum: { friction: 0.92 },
+  momentum: { friction: 0.2 },
   modifiers: [snapGrid({ x: 20, y: 20 }), inertia({ resistance: 8 })],
   onDragEnd: (e) => console.log('Dropped at', e.totalX, e.totalY),
 })
 ```
+
+### Overlay
+
+A dragged element is clipped by an `overflow: hidden` parent. With an overlay a copy follows the pointer above everything, and the element keeps its place. Drop zones go by the copy.
+
+```ts
+import { overlay } from 'pointrix/overlay'
+
+draggable('#card', {
+  droppable: true,
+  dragClass: 'dimmed',
+  overlay: overlay({ className: 'lifted' }),
+})
+```
+
+| Option      | Type                                                         | Description                                                                                                  |
+| ----------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `className` | `string`                                                     | Classes for the copy                                                                                         |
+| `element`   | `(source) => HTMLElement`                                    | Make what is shown, instead of a copy                                                                        |
+| `drop`      | `{duration?, easing?} \| (copy, landing) => Promise \| null` | How the copy goes to its place at the end. A function animates it itself. A copy that a zone took just goes. |
+
+`sortable` takes the same option. The item then shows where it would go.
 
 ---
 
@@ -181,18 +231,20 @@ import { resizable } from 'pointrix/resize'
 
 Extends `PointrixOptions` plus:
 
-| Option                   | Type                                 | Default    | Description                                                                                |
-| ------------------------ | ------------------------------------ | ---------- | ------------------------------------------------------------------------------------------ |
-| `edges`                  | `{top?, right?, bottom?, left?}`     | all `true` | Which edges/corners can be dragged                                                         |
-| `handleSize`             | `number`                             | `10`       | Pixel width of the resize handle area                                                      |
-| `minWidth` / `minHeight` | `number`                             | `50`       | Minimum dimensions                                                                         |
-| `maxWidth` / `maxHeight` | `number`                             | `Infinity` | Maximum dimensions                                                                         |
-| `aspectRatio`            | `number \| 'preserve'`               | —          | Lock aspect ratio (number or preserve current)                                             |
-| `square`                 | `boolean`                            | `false`    | Shorthand for `aspectRatio: 1`                                                             |
-| `invert`                 | `'none' \| 'negate' \| 'reposition'` | `'none'`   | How to handle dragging past the opposite edge. `'reposition'` flips the element naturally. |
-| `grid`                   | `{width: number, height: number}`    | —          | Snap size to a grid                                                                        |
-| `modifiers`              | `Modifier[]`                         | —          | Modifier chain                                                                             |
-| `cursorChecker`          | `(edge: string \| null) => string`   | —          | Custom cursor per edge                                                                     |
+| Option                   | Type                                              | Default    | Description                                                                                                                                     |
+| ------------------------ | ------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edges`                  | `{top?, right?, bottom?, left?}`                  | all `true` | What can be dragged. `true` is the border itself. A selector or an element inside makes that the handle: `{ right: '.grip', bottom: '.grip' }`. |
+| `handleSize`             | `number`                                          | `10`       | Pixel width of the resize handle area                                                                                                           |
+| `minWidth` / `minHeight` | `number`                                          | `50`       | Minimum dimensions                                                                                                                              |
+| `maxWidth` / `maxHeight` | `number`                                          | `Infinity` | Maximum dimensions                                                                                                                              |
+| `aspectRatio`            | `number \| 'preserve'`                            | —          | Lock aspect ratio (number or preserve current)                                                                                                  |
+| `square`                 | `boolean`                                         | `false`    | Shorthand for `aspectRatio: 1`                                                                                                                  |
+| `invert`                 | `'none' \| 'negate' \| 'reposition'`              | `'none'`   | How to handle dragging past the opposite edge. `'reposition'` flips the element naturally.                                                      |
+| `grid`                   | `{width: number, height: number}`                 | —          | Snap size to a grid                                                                                                                             |
+| `modifiers`              | `Modifier[]`                                      | —          | Modifier chain                                                                                                                                  |
+| `cursorChecker`          | `(edge: string \| null) => string`                | —          | Custom cursor per edge                                                                                                                          |
+| `momentum`               | `boolean \| {friction?, minSpeed?, minVelocity?}` | `false`    | Go on after a quick release. `onResizeSettle` follows when it rests.                                                                            |
+| `render`                 | `(rect, element) => void`                         | —          | Show the size yourself. The element is then not touched.                                                                                        |
 
 ### Event type
 
@@ -242,9 +294,10 @@ Multi-touch pinch / rotate / pan recognition. Activates when the required number
 
 Extends `PointrixOptions` plus:
 
-| Option        | Type     | Default | Description                        |
-| ------------- | -------- | ------- | ---------------------------------- |
-| `minPointers` | `number` | `2`     | Pointer count required to activate |
+| Option        | Type      | Default | Description                                           |
+| ------------- | --------- | ------- | ----------------------------------------------------- |
+| `minPointers` | `number`  | `2`     | Pointer count required to activate                    |
+| `trackpad`    | `boolean` | `false` | Also report trackpad pinches, and Ctrl with the wheel |
 
 ### Event type
 
@@ -283,14 +336,15 @@ Define drop targets that respond to `draggable` elements created with `droppable
 
 ### Options
 
-| Option        | Type                              | Default     | Description                                             |
-| ------------- | --------------------------------- | ----------- | ------------------------------------------------------- |
-| `accept`      | `string \| (el) => boolean`       | —           | Filter which draggables can drop here                   |
-| `overlap`     | `'pointer' \| 'center' \| number` | `'pointer'` | How overlap is computed (`number` = minimum area ratio) |
-| `activeClass` | `string`                          | —           | CSS class while a compatible drag is in progress        |
-| `hoverClass`  | `string`                          | —           | CSS class while a draggable is hovering                 |
-| `rectChecker` | `(el) => DOMRect`                 | —           | Custom geometry for the zone's own rect                 |
-| `aria`        | `boolean`                         | `true`      | Manage `aria-dropeffect` automatically                  |
+| Option        | Type                                          | Default     | Description                                                                                                                                                                               |
+| ------------- | --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accept`      | `string \| (el, data) => boolean`             | —           | Filter which draggables can drop here                                                                                                                                                     |
+| `overlap`     | `'pointer' \| 'center' \| number \| function` | `'pointer'` | When a draggable is over the zone. A number is the least share of its area. A function returns a score, and more than 0 is over. `closestCenter` and `closestCorners` are such functions. |
+| `priority`    | `number`                                      | `0`         | Which zone wins when several are hit                                                                                                                                                      |
+| `activeClass` | `string`                                      | —           | CSS class while a compatible drag is in progress                                                                                                                                          |
+| `hoverClass`  | `string`                                      | —           | CSS class while a draggable is hovering                                                                                                                                                   |
+| `rectChecker` | `(el) => DOMRect`                             | —           | Custom geometry for the zone's own rect                                                                                                                                                   |
+| `aria`        | `boolean`                                     | `true`      | Manage `aria-dropeffect` automatically                                                                                                                                                    |
 
 ### Events
 
@@ -303,7 +357,13 @@ Define drop targets that respond to `draggable` elements created with `droppable
 | `onDragOver`   | Draggable is over this zone (fires each frame while inside) |
 | `onDrop`       | Draggable was released over this zone                       |
 
-`DropEvent` contains `target` (zone element), `draggable`, `overlap` (number), and `dragEvent`.
+Only one zone gets a drag. Of several that are hit the highest `priority` wins, then the innermost, then the later in the page. With `closestCenter` on every zone the nearest always wins. The part of a zone that a scroller hides does not count, and zones in iframes of the same origin work too.
+
+Zones that are created, moved, disabled or removed during a drag take part as they are when the pointer reaches them. `activeClass` and `hoverClass` may name several classes, separated by spaces.
+
+`DropEvent` contains `target` (zone element), `draggable`, its `data`, `overlap` (number), and `dragEvent`. Call `reject()` to turn a draggable away. The zone then gets nothing more until it has been elsewhere, and a rejected drop does not count.
+
+Items of a `sortable` with `droppable: true` can be dropped on zones too. Their events have no `dragEvent`.
 
 ### Example
 
@@ -329,19 +389,30 @@ Drag-to-reorder lists with animated item displacement. Supports cross-container 
 
 ### Options
 
-| Option              | Type              | Default               | Description                                                                                                                                |
-| ------------------- | ----------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `items`             | `string`          | direct children       | CSS selector for sortable items                                                                                                            |
-| `axis`              | `'x' \| 'y'`      | `'y'`                 | Sort direction                                                                                                                             |
-| `handle`            | `string`          | —                     | CSS selector for a drag handle within each item                                                                                            |
-| `animationDuration` | `number`          | `200`                 | Transition duration in ms for shifting items. Respects `prefers-reduced-motion` automatically.                                             |
-| `dragClass`         | `string`          | `'sortable-dragging'` | CSS class on the item being dragged                                                                                                        |
-| `hoverClass`        | `string`          | `'sortable-hover'`    | CSS class on a container receiving a grouped item                                                                                          |
-| `dragZIndex`        | `string`          | `'9999'`              | z-index applied to the item being dragged. Pass `''` to skip.                                                                              |
-| `group`             | `string`          | —                     | Group name — sortables sharing a group can exchange items                                                                                  |
-| `id`                | `(el) => string`  | —                     | Map an item element to a stable string id. When set, sort events expose `oldId`, `newId`, and an `order: string[]` for easy state binding. |
-| `rectChecker`       | `(el) => DOMRect` | —                     | Custom geometry for items and container (also inherited by each item's internal Draggable)                                                 |
-| `aria`              | `boolean`         | `true`                | Manage ARIA attributes and live announcements                                                                                              |
+| Option                     | Type                            | Default                            | Description                                                                                                                                |
+| -------------------------- | ------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `items`                    | `string`                        | direct children                    | CSS selector for sortable items                                                                                                            |
+| `axis`                     | `'x' \| 'y' \| 'xy'`            | `'y'`                              | Sort direction. `'xy'` is for grids and wrapping rows.                                                                                     |
+| `updateDOM`                | `boolean`                       | `true`                             | Move the elements on drop. Set `false` when a framework renders the list.                                                                  |
+| `autoScroll`               | `boolean \| AutoScrollOptions`  | `true`                             | Scroll the list and the page near their edges                                                                                              |
+| `keyboard`                 | `boolean \| {keys?}`            | `true`                             | Sort with Space, arrows and Escape. Arrows across the list move to the next container of the `group`. `keys` replaces the keys.            |
+| `holdDelay`, `touchAction` |                                 | `{ touch: 250 }`, `'manipulation'` | A finger scrolls the page, and sorts after a short hold. With a `handle` it sorts at once.                                                 |
+| `handle`                   | `string`                        | —                                  | CSS selector for a drag handle within each item                                                                                            |
+| `animationDuration`        | `number`                        | `200`                              | Transition duration in ms for shifting items. Respects `prefers-reduced-motion` automatically.                                             |
+| `easing`                   | `string`                        | ease out                           | CSS easing of the animations                                                                                                               |
+| `dragClass`                | `string`                        | `'sortable-dragging'`              | CSS class on the item being dragged                                                                                                        |
+| `hoverClass`               | `string`                        | `'sortable-hover'`                 | CSS class on a container receiving a grouped item                                                                                          |
+| `dragZIndex`               | `string`                        | `'9999'`                           | z-index applied to the item being dragged. Pass `''` to skip.                                                                              |
+| `group`                    | `string`                        | —                                  | Group name — sortables sharing a group can exchange items                                                                                  |
+| `accept`                   | `(item, from, data) => boolean` | —                                  | Whether something of the group may come in. `from` is null for a `Draggable`.                                                              |
+| `swap`                     | `boolean`                       | `false`                            | Trade places with the item it is dropped on, instead of moving the others up                                                               |
+| `modifiers`                | `Modifier[]`                    | —                                  | Run on the item while a pointer drags it, such as `restrict({ bounds: 'parent' })`                                                         |
+| `droppable`                | `boolean`                       | `false`                            | Items can also be dropped on [drop zones](#dropzone). The order then stays.                                                                |
+| `data`                     | `(item) => unknown`             | —                                  | What drop zones should know about an item                                                                                                  |
+| `overlay`                  | `Overlay`                       | —                                  | Drag a [copy in the top layer](#overlay)                                                                                                   |
+| `id`                       | `(el) => string`                | —                                  | Map an item element to a stable string id. When set, sort events expose `oldId`, `newId`, and an `order: string[]` for easy state binding. |
+| `rectChecker`              | `(el) => DOMRect`               | —                                  | Custom geometry for items and container                                                                                                    |
+| `aria`                     | `boolean`                       | `true`                             | Manage ARIA attributes and live announcements                                                                                              |
 
 ### Event types
 
@@ -358,11 +429,13 @@ interface SortEvent {
 
 interface SortTransferEvent {
   item: HTMLElement
-  from: Sortable
+  from: Sortable | null // null when a Draggable was dropped
   to: Sortable
   oldIndex: number
   newIndex: number
   itemId?: string // when either side has `id` set
+  source?: HTMLElement // the Draggable, and its data
+  data?: unknown
 }
 ```
 
@@ -394,6 +467,17 @@ sortable('#backlog', { group: 'kanban', onRemove: (e) => console.log('removed', 
 sortable('#in-progress', { group: 'kanban', onAdd: (e) => console.log('added', e.itemId) })
 sortable('#done', { group: 'kanban' })
 ```
+
+### Example: from a palette into a list
+
+```ts
+draggable('.tool', { group: 'canvas', data: { type: 'button' }, overlay: overlay() })
+sortable('#canvas', { group: 'canvas', onAdd: ({ source, data, newIndex }) => insert(data, newIndex) })
+```
+
+The tool stays, and the list gets a copy of it. With `updateDOM: false` it gets only the event.
+
+`onSortStart`, `onSort`, `onSortEnd` and `onSortCancel` follow one sort. `onRemove` and `onAdd` tell of a transfer.
 
 ---
 
@@ -448,7 +532,7 @@ This is a deliberate v1 design choice: the old "return a `ModifierResult`" API a
 
 #### `restrict({ bounds, elementRect?, endOnly? })`
 
-Clamp position within bounds. `bounds` accepts `'parent'`, an HTMLElement, or `{left?, top?, right?, bottom?}`. `endOnly: true` clamps only on release.
+Clamp position within bounds. `bounds` accepts `'parent'`, `'window'`, a selector for the closest ancestor, an HTMLElement, positions as `{left?, top?, right?, bottom?}`, or a function that returns one of these and is asked on every move. `endOnly: true` clamps only on release.
 
 #### `snapGrid({ x, y, offset?, limits? })`
 
@@ -456,7 +540,7 @@ Snap to a regular grid cell.
 
 #### `snapTargets({ targets, range?, relativePoints?, coordinateMode? })`
 
-Snap to arbitrary target positions with pivot support. Targets: `{x?, y?, range?}[]`. Pivot presets: `'top-left'`, `'top'`, `'top-right'`, `'left'`, `'center'`, `'right'`, `'bottom-left'`, `'bottom'`, `'bottom-right'` — or `{x, y}` in 0-1 ratios.
+Snap to arbitrary target positions with pivot support. Targets: `{x?, y?, range?}[]`, or functions `(x, y, context)` that return one. Pivot presets: `'top-left'`, `'top'`, `'top-right'`, `'left'`, `'center'`, `'right'`, `'bottom-left'`, `'bottom'`, `'bottom-right'` — or `{x, y}` in 0-1 ratios.
 
 The modifier instance exposes `snappedTarget`, `snappedIndex`, `isSnapped`.
 
@@ -472,7 +556,7 @@ Continue movement after release using exponential decay. `resistance` is the dec
 
 #### `autoScroll({ container?, speed?, margin?, acceleration? })`
 
-Scroll a container when the pointer approaches its edges. `container` defaults to the nearest scrollable ancestor.
+Scroll a container when the pointer approaches its edges. By default it scrolls whatever is under the pointer, the scrollable ancestors of the element, and the page.
 
 #### `rubberband({ bounds, resistance?, maxOvershoot? })`
 
@@ -484,7 +568,7 @@ Clamp the element's size during a resize.
 
 #### `restrictEdges({ outer?, inner? })`
 
-Restrict individual edge positions during resize. `outer` caps outward travel; `inner` prevents edges crossing past the center.
+Restrict individual edge positions during resize. `outer` caps outward travel; `inner` prevents edges crossing past the center. Both take what `bounds` of `restrict` takes, except functions.
 
 #### `snapSize({ width?, height?, offset? })`
 
@@ -493,6 +577,10 @@ Snap the element's width / height to a grid during resize.
 #### `snapEdges({ targets, range? })`
 
 Snap individual edges to target positions during resize. Targets: `{left?, top?, right?, bottom?, range?}[]`.
+
+#### `atEnd(modifier)`
+
+Let the element move freely and run a modifier only on release: `atEnd(snapGrid({ x: 20, y: 20 }))`.
 
 ### Composing
 
@@ -563,7 +651,7 @@ No-op when the interaction isn't active.
 
 ### `updateOptions(partial)`
 
-Swap options without destroying the instance. Safe to call mid-interaction — data options (axis, bounds, grid, modifiers, etc.) take effect on the next frame; style-affecting options (cursor, touch-action) are re-applied immediately.
+Swap options without destroying the instance. Safe to call mid-interaction — `axis`, `grid` and `modifiers` take effect on the next frame, `bounds` on the next interaction; style-affecting options (cursor, touch-action) are re-applied immediately. A `Sortable` applies callbacks at once and keeps everything else for the end of the running sort.
 
 ```ts
 const d = draggable('#el', { axis: 'x' })
@@ -585,6 +673,21 @@ button.addEventListener('pointerdown', (e) => {
   d.startFromEvent(e) // Drag begins immediately
 })
 ```
+
+### `grab()`, `moveBy(dx, dy)`, `release()`
+
+Drive an interaction with anything: a gamepad, voice, or tests. `cancel(true)` puts the element back.
+
+```ts
+if (d.grab()) {
+  d.moveBy(40, 0)
+  d.release()
+}
+```
+
+### `reflow()`
+
+Run the modifiers again without a pointer, for example after the window was resized.
 
 ---
 
@@ -613,7 +716,7 @@ Pass `true` for defaults, an options object to configure, or omit the key entire
 
 ### `interactAll(selector, options)`
 
-Create `interactable` instances for every matching element, returns a single `.destroy()`.
+Make every matching element interactable, those added later included. Elements that leave the page are let go.
 
 ```ts
 import { interactAll } from 'pointrix'
@@ -625,95 +728,35 @@ r.destroy() // tear down everything
 
 ---
 
-## React integration
+## Frameworks
 
-```ts
-import { useDraggable, useResizable, useGesturable, useDropzone, useSortable, useInteractable } from 'pointrix/react'
-```
+Every binding creates one instance per element and keeps it. New closures and equal literals on a re-render cost nothing, and only options that really changed reach the instance.
 
-### Hook shape
+Lists rendered from state should set `updateDOM: false`: pointrix then animates and reports the new order, and your framework moves the elements. Items added or removed later are picked up by themselves.
 
-Each hook returns a `RefCallback<HTMLElement>` you attach to your JSX element. For imperative access, pass a ref as the **second** argument — matches the `useImperativeHandle` pattern.
+### React
 
 ```tsx
-function DraggableCard() {
-  const ref = useDraggable({
-    bounds: 'parent',
-    onDragEnd: (e) => console.log(e.totalX, e.totalY),
-  })
-  return <div ref={ref}>Drag me</div>
-}
-```
+import { useDraggable, useSortable } from 'pointrix/react'
 
-```tsx
-import { useRef } from 'react'
-import type { Draggable } from 'pointrix/drag'
-
-function Controllable() {
-  const inst = useRef<Draggable>(null)
-  const ref = useDraggable({}, inst)
-
-  return (
-    <>
-      <button onClick={() => inst.current?.setPosition(0, 0)}>Reset</button>
-      <div ref={ref}>Drag me</div>
-    </>
-  )
-}
-```
-
-### Key behaviors
-
-- **Instance is created once per element.** Option changes are synced via `updateOptions` inside a layout effect — no destroy/recreate.
-- **Inline callbacks are safe.** `onDragMove: (e) => setState(...)` works without memoization. The hook wraps callbacks in stable delegates that always read the latest closure.
-- **Stable-reference short circuit.** If you pass the same options object two renders in a row (via memoization or a module-level constant), the sync layout effect is a no-op.
-
-### `useStableOptions` helper
-
-Small shallow-equality memoizer for callers who want reference stability without thinking about it:
-
-```tsx
-import { useStableOptions, useDraggable } from 'pointrix/react'
-
-function Item({ axis, onDragMove }: Props) {
-  const opts = useStableOptions({ axis, onDragMove })
-  const ref = useDraggable(opts)
+function Card() {
+  const instance = useRef<Draggable>(null)
+  const ref = useDraggable({ bounds: 'parent', onDragEnd: (e) => save(e.x, e.y) }, instance)
   return <div ref={ref} />
 }
-```
 
-### Available hooks
-
-| Hook              | Instance type               |
-| ----------------- | --------------------------- |
-| `usePointrix`     | `Pointrix`                  |
-| `useDraggable`    | `Draggable`                 |
-| `useResizable`    | `Resizable`                 |
-| `useGesturable`   | `Gesturable`                |
-| `useDropzone`     | `Dropzone`                  |
-| `useSortable`     | `Sortable`                  |
-| `useInteractable` | `{ drag, resize, gesture }` |
-
-### React-driven sortable list
-
-```tsx
-import { useSortable } from 'pointrix/react'
-
-function TodoList({ items, setItems }: Props) {
+function List() {
+  const [ids, setIds] = useState(['a', 'b', 'c'])
   const ref = useSortable({
-    id: (el) => el.dataset.id!,
-    onSortEnd: ({ order }) => {
-      // `order` is a string[] of ids in the new order.
-      const map = new Map(items.map((i) => [i.id, i]))
-      setItems(order!.map((id) => map.get(id)!))
-    },
+    updateDOM: false,
+    id: (el) => el.id,
+    onSortEnd: ({ order }) => setIds(order!),
   })
-
   return (
     <ul ref={ref}>
-      {items.map((item) => (
-        <li key={item.id} data-id={item.id}>
-          {item.label}
+      {ids.map((id) => (
+        <li key={id} id={id}>
+          {id}
         </li>
       ))}
     </ul>
@@ -721,66 +764,72 @@ function TodoList({ items, setItems }: Props) {
 }
 ```
 
----
+`usePointrix`, `useResizable`, `useGesturable`, `useDropzone` and `useInteractable` work the same way.
 
-## Vue 3 integration
+`useInstanceState` renders with the state of an instance. It exists for Vue too, and as `createInstanceState` for Solid and barq:
 
-```ts
-import { useDraggable, vDraggable, PointrixPlugin } from 'pointrix/vue'
+```tsx
+const dragging = useInstanceState(instance, (d) => d.interacting)
+const over = useInstanceState(zone, (z) => z.isOver)
 ```
 
-### Composables
-
-Each composable returns `{ elRef, instance }`. Bind `elRef` with `ref=` in your template.
+### Vue 3
 
 ```vue
-<script setup lang="ts">
-import { useDraggable } from 'pointrix/vue'
-
-const { elRef } = useDraggable({
-  bounds: 'parent',
-  onDragEnd: (e) => console.log(e.totalX, e.totalY),
-})
+<script setup>
+import { useDraggable, vSortable } from 'pointrix/vue'
+const axis = ref('x')
+// An object, a ref or a getter.
+const { elRef, instance } = useDraggable(() => ({ axis: axis.value }))
 </script>
 
 <template>
-  <div :ref="elRef">Drag me</div>
+  <div ref="elRef" />
+  <ul v-sortable="{ updateDOM: false, onSortEnd }">
+    …
+  </ul>
 </template>
 ```
 
-Pass a Vue `ref()` for reactive options:
+`app.use(PointrixPlugin)` registers all directives.
 
-```ts
-import { ref } from 'vue'
+### Svelte
 
-const opts = ref({ axis: 'x' as const })
-const { elRef } = useDraggable(opts)
-// Mutating opts.value.axis triggers recreation.
+```svelte
+<script>
+  import { fromAction } from 'svelte/attachments'
+  import { draggable, sortable } from 'pointrix/svelte'
+</script>
+
+<ul use:sortable={{ updateDOM: false, onSortEnd }}>
+  …
+</ul>
+<div {@attach fromAction(draggable, () => ({ axis }))}></div>
 ```
 
-### Directives
+Actions do not hand out their instance. Set your own `$state` in `onDragStart` and `onDragEnd`.
 
-```vue
-<template>
-  <div v-draggable="{ bounds: 'parent' }">Drag me</div>
-  <div v-resizable="{ minWidth: 100 }">Resize me</div>
-  <div v-gesturable>Pinch me</div>
-  <div v-sortable="{ axis: 'y' }">Sort me</div>
-</template>
+### Solid
+
+```tsx
+import { createDraggable } from 'pointrix/solid'
+
+const [axis, setAxis] = createSignal('x')
+const box = createDraggable(() => ({ axis: axis(), onDragEnd: save }))
+return <div ref={box} /> // box.instance is the Draggable
 ```
 
-### Plugin
+Works with Solid 1 and 2.
 
-Register all directives globally:
+### barq
 
-```ts
-import { createApp } from 'vue'
-import { PointrixPlugin } from 'pointrix/vue'
+```tsx
+import { createDraggable, createSortable } from 'pointrix/barq'
 
-createApp(App).use(PointrixPlugin).mount('#app')
+const [axis, setAxis] = createSignal('x')
+const box = createDraggable(() => ({ axis: axis(), onDragEnd: save }))
+return <div ref={box} />
 ```
-
-Registers `v-draggable`, `v-resizable`, `v-gesturable`, `v-sortable`.
 
 ---
 
@@ -790,15 +839,28 @@ pointrix applies ARIA attributes and provides live screen-reader announcements f
 
 Pass `aria: false` to any factory to disable ARIA management for that instance.
 
+### Keyboard
+
+| Key               | Draggable                                 | Sortable                                 |
+| ----------------- | ----------------------------------------- | ---------------------------------------- |
+| Space, Enter      | pick up, drop                             | pick up, drop                            |
+| Arrows            | move by `keyboard.step`, or one grid cell | move one place, or to the next container |
+| Shift with arrows | move by `keyboard.largeStep`              |                                          |
+| Escape            | put back                                  | put back                                 |
+
+Tabbing away drops. Links, buttons and fields keep their own keys. Resizing has no keyboard control yet, so offer another way to change the size, such as number fields.
+
 ### Draggable ARIA
 
-| Attribute              | Value                                |
-| ---------------------- | ------------------------------------ |
-| `tabindex`             | `0` (only if not already set)        |
-| `role`                 | `button` (only if not already set)   |
-| `aria-roledescription` | `draggable`                          |
-| `aria-describedby`     | `pointrix-instructions`              |
-| `aria-grabbed`         | toggled `true` / `false` during drag |
+| Attribute              | Value                                   |
+| ---------------------- | --------------------------------------- |
+| `tabindex`             | `0` (only if not already set)           |
+| `role`                 | `button` (only if not already set)      |
+| `aria-roledescription` | `draggable` (only if not already set)   |
+| `aria-describedby`     | `pointrix-instructions`, after your own |
+| `aria-grabbed`         | toggled `true` / `false` during drag    |
+
+`destroy()` takes away what was added, and leaves what was yours.
 
 ### Sortable ARIA
 
@@ -808,11 +870,13 @@ Live-region announcements fire on pick-up, move, and drop.
 
 ### Dropzone ARIA
 
+Screen readers hear when a draggable comes over a zone, leaves it, and is dropped on it. A zone is named by its `aria-label` or `aria-labelledby`.
+
 `aria-dropeffect` is toggled between `"move"` (active / at-rest) and `"none"` (no compatible drag).
 
 ### Reduced motion
 
-pointrix checks `prefers-reduced-motion: reduce` (cached, with change listener) and:
+pointrix checks `prefers-reduced-motion: reduce` when it matters, so a changed setting applies at once, and:
 
 - Skips drag-end rubberband transition.
 - Sets sortable animation duration to 0.
@@ -833,6 +897,14 @@ setMessages({
   dropped: (label, pos, total) => `${label} abgelegt auf Position ${pos} von ${total}`,
   dragPickedUp: 'Aufgenommen',
   dragDropped: 'Abgelegt',
+  dragCancelled: 'Abgebrochen',
+  zoneEntered: (zone) => `Über ${zone}`,
+  zoneLeft: (zone) => `${zone} verlassen`,
+  zoneDropped: (zone) => `Abgelegt auf ${zone}`,
+  zone: 'Ablagefläche',
+  draggable: 'verschiebbar',
+  sortable: 'sortierbar',
+  item: (pos) => `Element ${pos}`,
 })
 ```
 
@@ -842,82 +914,37 @@ Read the current set with `getMessages()`.
 
 ## Bundle sizes and tree-shaking
 
-Measured from the production `dist/` output (gzipped):
+What an app ships for one import, minified and gzipped, shared parts included. `bun run size` prints this and fails when a budget is passed.
 
-| Import path             |     Raw |        Gzip |
-| ----------------------- | ------: | ----------: |
-| `pointrix/nano`         |  8.4 KB |  **2.5 KB** |
-| `pointrix/drag`         | 19.4 KB |  **5.5 KB** |
-| `pointrix/resize`       | ~ 15 KB |    ~ 4.5 KB |
-| `pointrix/gesture`      | ~ 11 KB |      ~ 3 KB |
-| `pointrix/dropzone`     |  ~ 5 KB |    ~ 1.5 KB |
-| `pointrix/sortable`     | ~ 23 KB |      ~ 6 KB |
-| `pointrix/modifiers`    |  ~ 9 KB |    ~ 2.5 KB |
-| `pointrix/react`        | 44.5 KB | **11.7 KB** |
-| `pointrix/vue`          | 44.5 KB | **11.7 KB** |
-| `pointrix` (everything) | 55.9 KB | **14.4 KB** |
+| Import                          |    Size |
+| ------------------------------- | ------: |
+| `pointrix/gesture`              |  4.1 KB |
+| `pointrix/resize`               |  7.1 KB |
+| `pointrix/drag`                 |  8.9 KB |
+| `useDraggable` from any binding |  9.4 KB |
+| `pointrix/sortable`             | 13.6 KB |
+| drag, dropzone and sortable     | 18.0 KB |
+| everything                      | 25.2 KB |
 
-For comparison: interact.js is ~100 KB gzipped.
+Sub-paths share their common parts, and importing one thing from `pointrix` costs the same as importing it from its sub-path.
 
-### Sub-path imports
-
-```ts
-// Only drag (pulls in nano as a dep)
-import { draggable } from 'pointrix/drag'
-
-// Only modifiers
-import { snapGrid, inertia } from 'pointrix/modifiers'
-
-// Framework integrations
-import { useDraggable } from 'pointrix/react'
-import { useDraggable } from 'pointrix/vue'
-
-// Everything
-import { draggable, resizable, sortable, interactable } from 'pointrix'
-```
-
-All entry points ship ESM (`.mjs`) and CJS (`.cjs`) with `.d.mts` / `.d.cts` typings.
+For comparison, bundled the same way: interact.js is 29.2 KB, SortableJS 12.4 KB, and dnd-kit (`@dnd-kit/dom`) 30.8 KB for dragging and 35.4 KB for sorting.
 
 ---
 
 ## Benchmarks
 
-Two benchmark suites live in the repo. Ratios are the defensible number; absolute ms varies by hardware.
+Main-thread time per frame while dragging with four pointer events a frame, in headless Chromium on an Apple silicon Mac. It is read from the browser's own accounting, so it counts event handlers, animation frames, timers, style and layout alike. Each drag is checked to have really moved or sorted the item.
 
-### Headless (vitest bench)
+| Per frame, in ms   | pointrix | interact.js | SortableJS | dnd-kit |
+| ------------------ | -------: | ----------: | ---------: | ------: |
+| drag, 200 elements | **0.19** |        0.35 |            |    0.42 |
+| sort, 100 items    | **0.53** |             |       0.67 |    1.60 |
+| sort, 1,000 items  | **0.84** |             |       1.84 |    3.16 |
 
-Run with `bun run bench`. Runs in jsdom — measures computation, not event dispatch.
+Setting up 1,000 sortable items takes 4.5 ms, against 0.3 ms for SortableJS and 11 ms for dnd-kit. Most of it goes into the attributes that make each item work with a keyboard and a screen reader, which SortableJS does not have. SortableJS runs in its pointer mode, since the browser's native drag cannot be scripted.
 
-Representative numbers (pointrix vs interact.js, higher-is-better ratio):
-
-| Scenario                                            |                              Speedup |
-| --------------------------------------------------- | -----------------------------------: |
-| 1000 base-instance setup                            |                             **3.9×** |
-| 200 Draggables with options                         |                             **2.0×** |
-| 100-item Sortable setup                             |                             **2.7×** |
-| 200 instances × 100 option updates                  |                             **9.9×** |
-| React: mount 200 draggables                         |                             **1.9×** |
-| React: 200 rerenders with new axis                  |                             **8.1×** |
-| React: 100 items × 10 renders with inline callbacks |                             **6.0×** |
-| Hot-path position math                              | tie (both are just `Math.min`/`max`) |
-
-### Real-browser (Playwright, Chromium)
-
-Run with `bun run bench:browser`. Uses real `PointerEvent` dispatch inside headless Chromium.
-
-Primary metric — **burst**: ms per event when dispatching as fast as possible (no RAF between). Captures the synchronous pointermove hot path.
-
-| Scenario        |     pointrix |  interact.js |   Speedup |
-| --------------- | -----------: | -----------: | --------: |
-| draggable × 50  | 0.0016 ms/ev | 0.0234 ms/ev | **14.2×** |
-| draggable × 200 | 0.0017 ms/ev | 0.0240 ms/ev | **14.6×** |
-| draggable × 500 | 0.0016 ms/ev | 0.0212 ms/ev | **13.3×** |
-| sortable × 50   | 0.0018 ms/ev | 0.0238 ms/ev | **13.6×** |
-| sortable × 200  | 0.0016 ms/ev | 0.0243 ms/ev | **15.2×** |
-
-pointrix is O(1) in instance count on the per-event path — adding more instances doesn't slow any one pointermove.
-
-Under normal drag loads, both libraries hit 60Hz vsync (16.6ms/frame) because neither runs long enough to miss a frame. The ratio shows up when you stack many libraries together, handle very high-frequency pointers, or run on low-powered devices.
+All of these fit easily in a frame on a fast machine. The difference shows on slow phones and in pages that are busy with other work. Run it yourself with `bun run bench:browser`.
 
 ---
 

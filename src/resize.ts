@@ -1,14 +1,27 @@
-// Optimized resize addon for pointrix-nano (~3KB minified)
+// Resizing from edges and corners
 
-import { Pointrix, InteractionEvent, PointrixOptions } from './nano'
-import { Modifier, ModifierContext, applyModifiers } from './types'
+import { Pointrix } from './nano'
+import type { InteractionEvent, PointrixOptions } from './nano'
+import type { Modifier, ModifierContext, Point } from './types'
+import { runModifiers } from './types'
+import { coast } from './coast'
+import type { Momentum } from './coast'
+import { clamp, find, inHandle, listen } from './dom'
+import { Space, readPlacement, writePlacement } from './space'
+import type { Placement } from './space'
+
+export type Edge = boolean | string | HTMLElement
 
 export interface ResizeOptions extends PointrixOptions {
+  /**
+   * What can be dragged (default: all four sides). `true` means the border
+   * itself. A selector or an element inside this one makes that the handle.
+   */
   edges?: {
-    top?: boolean
-    right?: boolean
-    bottom?: boolean
-    left?: boolean
+    top?: Edge
+    right?: Edge
+    bottom?: Edge
+    left?: Edge
   }
   handleSize?: number
   minWidth?: number
@@ -24,6 +37,12 @@ export interface ResizeOptions extends PointrixOptions {
   onResizeStart?: (event: ResizeEvent) => void
   onResizeMove?: (event: ResizeEvent) => void
   onResizeEnd?: (event: ResizeEvent) => void
+  /** Keep growing or shrinking after a quick release. The same options as for dragging. */
+  momentum?: boolean | Momentum
+  /** The size came to rest: right after onResizeEnd, or once momentum finishes. */
+  onResizeSettle?: (size: { width: number; height: number }) => void
+  /** Show the size yourself. The element is then not touched, and this runs for every change. */
+  render?: (rect: { x: number; y: number; width: number; height: number }, element: HTMLElement) => void
 }
 
 export interface ResizeEvent extends InteractionEvent {
@@ -39,441 +58,365 @@ export interface ResizeEvent extends InteractionEvent {
   }
 }
 
-type Edge = 'top' | 'right' | 'bottom' | 'left' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | null
+interface Edges {
+  top: boolean
+  right: boolean
+  bottom: boolean
+  left: boolean
+}
+
+interface Size {
+  width: number
+  height: number
+}
 
 export class Resizable extends Pointrix {
-  private resizeOptions: ResizeOptions
-  private startSize = { width: 0, height: 0 }
-  private startPos = { x: 0, y: 0 }
-  private currentSize = { width: 0, height: 0 }
-  private currentPos = { x: 0, y: 0 }
-  private activeEdge: Edge = null
-  private edgeFlags = { top: false, right: false, bottom: false, left: false }
-  private aspectRatio: number | null = null
-  private boundUpdateCursor: (e: PointerEvent) => void
-  private transformNormalized = false
-  private modifierContext: ModifierContext = {
-    position: { x: 0, y: 0 },
-    velocity: { x: 0, y: 0 },
-    element: null as unknown as HTMLElement,
-    startPosition: { x: 0, y: 0 },
-    delta: { x: 0, y: 0 },
-    edges: { top: false, right: false, bottom: false, left: false },
-    size: { width: 0, height: 0 },
-    startSize: { width: 0, height: 0 },
-  }
-  private cachedResizeEvent: ResizeEvent = {
-    target: null as unknown as HTMLElement,
-    originalEvent: null as unknown as PointerEvent,
-    pointers: [],
-    isPrimary: true,
-    width: 0,
-    height: 0,
-    deltaWidth: 0,
-    deltaHeight: 0,
-    edges: { top: false, right: false, bottom: false, left: false },
-  }
+  _resize: ResizeOptions
+  _place: Placement = { x: 0, y: 0, rest: '' }
+  _from: Point = { x: 0, y: 0 }
+  /** Not a number until something needs it, as nothing has been measured yet. */
+  _size: Size = { width: NaN, height: NaN }
+  _startSize: Size = { width: 0, height: 0 }
+  /** Where the layout put the element at the start. */
+  _laid: Point = { x: 0, y: 0 }
+  _startStyle = { width: '', height: '', transform: '' }
+  _space = new Space()
+  _edges: Edges | null = null
+  _ratio = 0
+  /** The cursor to give back when the pointer leaves the edge. */
+  _idleCursor: string | null = null
+  _hover: AbortController
+  /** Ends momentum. */
+  _halt: (() => void) | undefined
+  _context = {} as ModifierContext
+  _resizeEvent = {} as ResizeEvent
 
   constructor(element: HTMLElement, options: ResizeOptions = {}) {
-    // Default options
-    const defaultOptions: ResizeOptions = {
-      edges: { top: true, right: true, bottom: true, left: true },
-      handleSize: 10,
-      minWidth: 50,
-      minHeight: 50,
-      ...options,
-    }
-
-    super(element, {
-      ...defaultOptions,
-      threshold: 0, // Start immediately for resize
-      onStart: (e) => {
-        this.handleResizeStart(e)
-        options.onStart?.(e)
-      },
-      onMove: (e) => {
-        this.handleResizeMove(e)
-        options.onMove?.(e)
-      },
-      onEnd: (e) => {
-        this.handleResizeEnd(e)
-        options.onEnd?.(e)
-      },
-    })
-
-    this.resizeOptions = defaultOptions
-
-    // Square is a convenience alias for aspectRatio: 1
-    if (this.resizeOptions.square) this.resizeOptions.aspectRatio = 1
-
-    // Set higher priority for resize interactions
+    // Edges leave no room for a click, so there is no movement threshold.
+    super(element, { ...options, threshold: 0 })
+    this._resize = { ...options }
     this.priority = 10
-
-    // Set resize cursor on hover
-    this.boundUpdateCursor = this.updateCursor.bind(this)
-    element.addEventListener('pointermove', this.boundUpdateCursor)
-    element.style.position = 'relative'
+    this._maxPointers = 1
+    this._hover = listen(element, {
+      // Pressed buttons mean a drag or a selection is running, and measuring would cost a layout.
+      pointermove: (e) => e.buttons || this._showCursor(this._enabled ? this._findEdges(e) : null),
+      pointerleave: () => this._active || this._showCursor(null),
+    })
   }
 
-  private normalizeInitialTransform(element: HTMLElement) {
-    const style = window.getComputedStyle(element)
-    const matrix = style.transform
+  _wants(e: PointerEvent): boolean {
+    return !!this._findEdges(e)
+  }
 
-    if (matrix && matrix !== 'none') {
-      const values = matrix.match(/matrix.*\((.+)\)/)
-      if (values) {
-        const parts = values[1].split(', ')
-        const initialX = parseFloat(parts[4]) || 0
-        const initialY = parseFloat(parts[5]) || 0
-        // Normalize by applying as inline style to preserve the transform
-        element.style.transform = `translate3d(${initialX}px, ${initialY}px, 0)`
-      }
+  _findEdges(e: PointerEvent): Edges | null {
+    const { left, top, width, height } = this.getRect()
+    const { handleSize = 10, edges = { top: true, right: true, bottom: true, left: true } } = this._resize
+    const x = e.clientX - left
+    const y = e.clientY - top
+    // Without a pointer it grows from its bottom right corner.
+    const keys = this._virtual
+    const on = (edge: Edge | undefined, near: boolean) =>
+      edge === true ? near : !!edge && (keys ? near : inHandle(e.target as Element, this._element, edge))
+    const found: Edges = { top: on(edges.top, !keys && y < handleSize), right: false, bottom: false, left: false }
+    found.bottom = !found.top && on(edges.bottom, keys || y > height - handleSize)
+    found.left = on(edges.left, !keys && x < handleSize)
+    found.right = !found.left && on(edges.right, keys || x > width - handleSize)
+    return found.top || found.bottom || found.left || found.right ? found : null
+  }
+
+  _showCursor(edges: Edges | null): void {
+    const { style } = this._element
+    if (!edges) {
+      // Such as the one a Draggable on the same element set.
+      if (this._idleCursor !== null) style.cursor = this._idleCursor
+      this._idleCursor = null
+      return
     }
+    this._idleCursor ??= style.cursor
+    const { top, bottom, left, right } = edges
+    const vertical = top ? 'top' : bottom ? 'bottom' : ''
+    const horizontal = left ? 'left' : right ? 'right' : ''
+    const name = vertical && horizontal ? `${vertical}-${horizontal}` : vertical || horizontal
+    const cursor = !horizontal ? 'ns' : !vertical ? 'ew' : top === left ? 'nwse' : 'nesw'
+    style.cursor = this._resize.cursorChecker?.(name) ?? `${cursor}-resize`
   }
 
-  // Override shouldHandleEvent to only handle when near edges
-  protected shouldHandleEvent(e: PointerEvent): boolean {
-    const edge = this.detectEdge(e)
-    const shouldHandle = edge !== null
-    return shouldHandle
+  _onPointer(): void {
+    this._halt?.()
   }
 
-  private updateCursor(e: PointerEvent) {
-    if (this.activeEdge) return // Don't update while resizing
-
-    const edge = this.detectEdge(e)
-    this.element.style.cursor = this.resizeOptions.cursorChecker
-      ? this.resizeOptions.cursorChecker(edge)
-      : this.getCursor(edge)
-  }
-
-  private detectEdge(e: PointerEvent): Edge {
-    const rect = this.getRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
-    const handleSize = this.resizeOptions.handleSize || 10
-
-    const edges = this.resizeOptions.edges || {}
-    const nearTop = edges.top && y < handleSize
-    const nearBottom = edges.bottom && y > rect.height - handleSize
-    const nearLeft = edges.left && x < handleSize
-    const nearRight = edges.right && x > rect.width - handleSize
-
-    // Corners take priority
-    if (nearTop && nearLeft) return 'top-left'
-    if (nearTop && nearRight) return 'top-right'
-    if (nearBottom && nearLeft) return 'bottom-left'
-    if (nearBottom && nearRight) return 'bottom-right'
-
-    // Then edges
-    if (nearTop) return 'top'
-    if (nearBottom) return 'bottom'
-    if (nearLeft) return 'left'
-    if (nearRight) return 'right'
-
-    return null
-  }
-
-  private getCursor(edge: Edge): string {
-    switch (edge) {
-      case 'top':
-      case 'bottom':
-        return 'ns-resize'
-      case 'left':
-      case 'right':
-        return 'ew-resize'
-      case 'top-left':
-      case 'bottom-right':
-        return 'nwse-resize'
-      case 'top-right':
-      case 'bottom-left':
-        return 'nesw-resize'
-      default:
-        return ''
-    }
-  }
-
-  private handleResizeStart(e: InteractionEvent) {
-    // Defer transform parsing to first interaction (avoids getComputedStyle in constructor)
-    if (!this.transformNormalized) {
-      this.normalizeInitialTransform(this.element)
-      this.transformNormalized = true
-    }
+  _onStart(e: InteractionEvent): void {
+    const el = this._element
+    this._halt?.()
+    const { render } = this._resize
+    this._edges = this._findEdges(e.originalEvent)
+    if (!this._edges) return
+    const { width, height, transform } = el.style
+    this._startStyle = { width, height, transform }
+    const { x, y } = render ? this._place : readPlacement(el, this._place)
+    this._from = { x, y }
+    // Custom geometry knows nothing of the page, and is never mixed with real measurements.
+    if (!this._resize.rectChecker)
+      this._space.capture(
+        el,
+        this._place,
+        () => this._invalidate(),
+        // Growing moves the centre by half as much.
+        render
+          ? null
+          : () => ({
+              x: this._place.x - x + (this._size.width - this._startSize.width) / 2,
+              y: this._place.y - y + (this._size.height - this._startSize.height) / 2,
+            }),
+      )
 
     const rect = this.getRect()
-    const style = window.getComputedStyle(this.element)
+    const style = getComputedStyle(el)
+    const { scaleX, scaleY } = this._space
+    const size =
+      render && !Number.isNaN(this._size.width)
+        ? { ...this._size }
+        : {
+            width: parseFloat(style.width) || rect.width / scaleX,
+            height: parseFloat(style.height) || rect.height / scaleY,
+          }
+    this._startSize = size
+    this._size = { ...size }
+    const { square, aspectRatio, modifiers, onResizeStart } = this._resize
+    this._ratio = square ? 1 : aspectRatio === 'preserve' ? size.width / size.height : aspectRatio || 0
 
-    // Detect which edge is being dragged
-    this.activeEdge = this.detectEdge(e.originalEvent)
-    if (!this.activeEdge) return
-
-    // Cache edge boolean flags
-    this.edgeFlags.top = this.activeEdge.includes('top')
-    this.edgeFlags.right = this.activeEdge.includes('right')
-    this.edgeFlags.bottom = this.activeEdge.includes('bottom')
-    this.edgeFlags.left = this.activeEdge.includes('left')
-
-    // Store initial state
-    this.startSize = {
-      width: parseFloat(style.width) || rect.width,
-      height: parseFloat(style.height) || rect.height,
-    }
-    this.currentSize = { ...this.startSize }
-
-    // Use the normalized transform values (already parsed and applied during construction)
-    const transform = style.transform
-    if (transform && transform !== 'none') {
-      const values = transform.match(/matrix.*\((.+)\)/)
-      if (values) {
-        const parts = values[1].split(', ')
-        this.startPos.x = parseFloat(parts[4]) || 0
-        this.startPos.y = parseFloat(parts[5]) || 0
-      }
-    } else {
-      this.startPos.x = 0
-      this.startPos.y = 0
-    }
-    this.currentPos = { ...this.startPos }
-
-    // Calculate aspect ratio if needed
-    if (this.resizeOptions.aspectRatio === 'preserve') {
-      this.aspectRatio = this.startSize.width / this.startSize.height
-    } else if (typeof this.resizeOptions.aspectRatio === 'number') {
-      this.aspectRatio = this.resizeOptions.aspectRatio
-    }
-
-    // Set will-change for performance
-    this.element.style.willChange = 'width, height, transform'
-
-    if (this.resizeOptions.onResizeStart) {
-      this.resizeOptions.onResizeStart(this.createResizeEvent(e, 0, 0))
-    }
+    this._laid = { x: 0, y: 0 }
+    if (!render) el.style.willChange = 'width, height, transform'
+    this._context = {
+      element: el,
+      edges: { ...this._edges },
+      startPosition: { x, y },
+      startSize: size,
+      scale: { x: scaleX, y: scaleY },
+      onScroll: () => {
+        this._space.follow()
+        this._flush()
+      },
+    } as ModifierContext
+    runModifiers(modifiers, 'onStart', this._fillContext({ x: 0, y: 0 }, { x: 0, y: 0 }, null))
+    onResizeStart?.(this._toResizeEvent(e))
   }
 
-  private handleResizeMove(e: InteractionEvent) {
-    if (!this.activeEdge) return
-
-    const pointer = e.pointers[0]
-    let deltaX = pointer.total.x
-    let deltaY = pointer.total.y
-
-    // Calculate new size based on edge
-    let newWidth = this.startSize.width
-    let newHeight = this.startSize.height
-    let newX = this.startPos.x
-    let newY = this.startPos.y
-
-    // Handle each edge/corner
-    if (this.edgeFlags.right) {
-      newWidth += deltaX
-    }
-    if (this.edgeFlags.left) {
-      newWidth -= deltaX
-      newX += deltaX
-    }
-    if (this.edgeFlags.bottom) {
-      newHeight += deltaY
-    }
-    if (this.edgeFlags.top) {
-      newHeight -= deltaY
-      newY += deltaY
-    }
-
-    // Apply invert mode
-    const invertMode = this.resizeOptions.invert || 'none'
-
-    if (invertMode === 'reposition') {
-      // When width/height goes negative, the element has been dragged past zero.
-      // Flip: make dimensions positive and adjust position so the opposite
-      // corner stays anchored. This makes the element "turn inside out"
-      // naturally — the edge you're dragging becomes the opposite edge.
-      if (newWidth < 0) {
-        newX += newWidth // shift left by the (negative) width
-        newWidth = -newWidth
-      }
-      if (newHeight < 0) {
-        newY += newHeight
-        newHeight = -newHeight
-      }
-    }
-
-    // Constraints
-    const minWidth = invertMode === 'negate' ? -Infinity : this.resizeOptions.minWidth || 0
-    const minHeight = invertMode === 'negate' ? -Infinity : this.resizeOptions.minHeight || 0
-    const maxWidth = this.resizeOptions.maxWidth || Infinity
-    const maxHeight = this.resizeOptions.maxHeight || Infinity
-
-    // For reposition mode, use a very small min (1px) instead of the default 50
-    // so the flip feels smooth — the user can drag through zero without a "dead zone"
-    const effectiveMinW = invertMode === 'reposition' ? 1 : minWidth || 50
-    const effectiveMinH = invertMode === 'reposition' ? 1 : minHeight || 50
-
-    // Maintain aspect ratio if needed
-    if (this.aspectRatio) {
-      if (this.activeEdge === 'left' || this.activeEdge === 'right') {
-        newHeight = newWidth / this.aspectRatio
-      } else if (this.activeEdge === 'top' || this.activeEdge === 'bottom') {
-        newWidth = newHeight * this.aspectRatio
-      } else {
-        const widthChange = Math.abs(newWidth - this.startSize.width)
-        const heightChange = Math.abs(newHeight - this.startSize.height)
-
-        if (widthChange > heightChange) {
-          newHeight = newWidth / this.aspectRatio
-        } else {
-          newWidth = newHeight * this.aspectRatio
-        }
-      }
-    }
-
-    // Apply size constraints
-    if (newWidth < effectiveMinW) {
-      if (this.edgeFlags.left) {
-        newX += newWidth - effectiveMinW
-      }
-      newWidth = effectiveMinW
-      if (this.aspectRatio) newHeight = newWidth / this.aspectRatio
-    }
-    if (newWidth > maxWidth) {
-      if (this.edgeFlags.left) {
-        newX += newWidth - maxWidth
-      }
-      newWidth = maxWidth
-      if (this.aspectRatio) newHeight = newWidth / this.aspectRatio
-    }
-
-    if (newHeight < effectiveMinH) {
-      if (this.edgeFlags.top) {
-        newY += newHeight - effectiveMinH
-      }
-      newHeight = effectiveMinH
-      if (this.aspectRatio) newWidth = newHeight * this.aspectRatio
-    }
-    if (newHeight > maxHeight) {
-      if (this.edgeFlags.top) {
-        newY += newHeight - maxHeight
-      }
-      newHeight = maxHeight
-      if (this.aspectRatio) newWidth = newHeight * this.aspectRatio
-    }
-
-    // Apply grid snapping
-    if (this.resizeOptions.grid) {
-      newWidth = Math.round(newWidth / this.resizeOptions.grid.width) * this.resizeOptions.grid.width
-      newHeight = Math.round(newHeight / this.resizeOptions.grid.height) * this.resizeOptions.grid.height
-    }
-
-    // Apply modifiers if configured (mutate ctx in place)
-    if (this.resizeOptions.modifiers?.length) {
-      const ctx = this.modifierContext
-      ctx.position.x = newX
-      ctx.position.y = newY
-      ctx.velocity.x = pointer.velocity?.x ?? 0
-      ctx.velocity.y = pointer.velocity?.y ?? 0
-      ctx.element = this.element
-      ctx.startPosition.x = this.startPos.x
-      ctx.startPosition.y = this.startPos.y
-      ctx.delta.x = deltaX
-      ctx.delta.y = deltaY
-      ctx.edges!.top = this.edgeFlags.top
-      ctx.edges!.right = this.edgeFlags.right
-      ctx.edges!.bottom = this.edgeFlags.bottom
-      ctx.edges!.left = this.edgeFlags.left
-      ctx.size!.width = newWidth
-      ctx.size!.height = newHeight
-      ctx.startSize!.width = this.startSize.width
-      ctx.startSize!.height = this.startSize.height
-      applyModifiers(this.resizeOptions.modifiers, ctx)
-      newX = ctx.position.x
-      newY = ctx.position.y
-      newWidth = ctx.size!.width
-      newHeight = ctx.size!.height
-    }
-
-    // Update size and position
-    this.currentSize = { width: newWidth, height: newHeight }
-    this.currentPos = { x: newX, y: newY }
-
-    // Apply changes
-    this.element.style.width = `${newWidth}px`
-    this.element.style.height = `${newHeight}px`
-
-    if (newX !== this.startPos.x || newY !== this.startPos.y) {
-      this.element.style.transform = `translate3d(${newX}px, ${newY}px, 0)`
-    }
-
-    if (this.resizeOptions.onResizeMove) {
-      const deltaWidth = newWidth - this.startSize.width
-      const deltaHeight = newHeight - this.startSize.height
-      this.resizeOptions.onResizeMove(this.createResizeEvent(e, deltaWidth, deltaHeight))
-    }
+  _fillContext(velocity: Point, delta: Point, pointer: Point | null): ModifierContext {
+    const { x, y } = this._place
+    return Object.assign(this._context, {
+      position: { x, y },
+      size: { ...this._size },
+      velocity: { ...velocity },
+      delta,
+      pointer,
+    })
   }
 
-  private handleResizeEnd(e: InteractionEvent) {
-    this.element.style.willChange = ''
-    this.activeEdge = null
+  _onMove(e: InteractionEvent): void {
+    if (!this._edges) return
+    const { total, current, velocity } = e.pointers[0]
+    const origin = this.getOrigin()
+    this._pull(total, velocity, { x: current.x + origin.x, y: current.y + origin.y })
+    this._resize.onResizeMove?.(this._toResizeEvent(e))
+  }
 
-    if (this.resizeOptions.onResizeEnd) {
-      const deltaWidth = this.currentSize.width - this.startSize.width
-      const deltaHeight = this.currentSize.height - this.startSize.height
-      this.resizeOptions.onResizeEnd(this.createResizeEvent(e, deltaWidth, deltaHeight))
+  /** Resize as if the pointer had moved this far. */
+  _pull(total: Point, velocity: Point, pointer: Point | null): void {
+    const f = this._edges!
+    const { _ratio: ratio, _startSize: start, _from: from, _place: place, _size: size } = this
+    const { invert, grid, modifiers } = this._resize
+    const moved = this._space.toLocal(total.x, total.y)
+
+    let width = start.width + (f.right ? moved.x : f.left ? -moved.x : 0)
+    let height = start.height + (f.bottom ? moved.y : f.top ? -moved.y : 0)
+    const flips = invert === 'reposition'
+    const flipX = flips && width < 0
+    const flipY = flips && height < 0
+    if (flipX) width = -width
+    if (flipY) height = -height
+
+    if (ratio) {
+      const sideways = f.left || f.right
+      // A corner follows the direction that moved most.
+      const byWidth =
+        sideways && (f.top || f.bottom) ? Math.abs(width - start.width) > Math.abs(height - start.height) : sideways
+      if (byWidth) height = width / ratio
+      else width = height * ratio
     }
+    if (grid) {
+      width = Math.round(width / grid.width) * grid.width
+      height = Math.round(height / grid.height) * grid.height
+    }
+
+    const { minWidth = 50, minHeight = 50, maxWidth = Infinity, maxHeight = Infinity } = this._resize
+    // One pixel, not the usual minimum, or the element would stick before it flips.
+    let minW = invert === 'negate' ? -Infinity : flips ? 1 : minWidth
+    let minH = invert === 'negate' ? -Infinity : flips ? 1 : minHeight
+    let maxW = maxWidth
+    let maxH = maxHeight
+    if (ratio) {
+      minW = Math.max(minW, minH * ratio)
+      maxW = Math.min(maxW, maxH * ratio)
+      minH = minW / ratio
+      maxH = maxW / ratio
+    }
+    size.width = clamp(width, minW, maxW)
+    size.height = clamp(height, minH, maxH)
+
+    // The edge that is not being dragged stays where it is, whatever the limits did to the size.
+    const fromRight = f.left !== flipX
+    const fromBottom = f.top !== flipY
+    place.x = from.x + (f.left ? start.width : 0) - (fromRight ? size.width : 0)
+    place.y = from.y + (f.top ? start.height : 0) - (fromBottom ? size.height : 0)
+
+    if (modifiers?.length) {
+      const c = this._fillContext(velocity, moved, pointer)
+      for (const modifier of modifiers) {
+        const { x, y } = c.position
+        const { width: w, height: h } = c.size!
+        modifier.modify(c)
+        // One that only knows sizes leaves it to us to keep the far edge in place.
+        if (fromRight && c.position.x === x) c.position.x += w - c.size!.width
+        if (fromBottom && c.position.y === y) c.position.y += h - c.size!.height
+      }
+      Object.assign(place, c.position)
+      Object.assign(size, c.size)
+    }
+    this._write()
   }
 
-  private createResizeEvent(e: InteractionEvent, deltaWidth: number, deltaHeight: number): ResizeEvent {
-    const evt = this.cachedResizeEvent
-    evt.target = e.target
-    evt.originalEvent = e.originalEvent
-    evt.pointers = e.pointers
-    evt.isPrimary = e.isPrimary
-    evt.width = this.currentSize.width
-    evt.height = this.currentSize.height
-    evt.deltaWidth = deltaWidth
-    evt.deltaHeight = deltaHeight
-    evt.edges.top = this.edgeFlags.top
-    evt.edges.right = this.edgeFlags.right
-    evt.edges.bottom = this.edgeFlags.bottom
-    evt.edges.left = this.edgeFlags.left
-    return evt
+  _write(): void {
+    const { _place: place, _size: size, _element: el } = this
+    const { render } = this._resize
+    if (render) {
+      render({ x: place.x, y: place.y, ...size }, el)
+      return
+    }
+    const laid = this._laid
+    laid.x -= el.offsetLeft || 0
+    laid.y -= el.offsetTop || 0
+    el.style.width = `${size.width}px`
+    el.style.height = `${size.height}px`
+    // Right-to-left, centred or right-aligned boxes do not grow to the right alone.
+    const { x, y } = place
+    place.x -= laid.x += el.offsetLeft || 0
+    place.y -= laid.y += el.offsetTop || 0
+    writePlacement(el, place)
+    place.x = x
+    place.y = y
   }
 
-  setSize(width: number, height: number) {
-    this.currentSize = { width, height }
-    this.element.style.width = `${width}px`
-    this.element.style.height = `${height}px`
+  _onEnd(e: InteractionEvent, revert: boolean): void {
+    if (!this._edges) return
+    const el = this._element
+    const { modifiers, onResizeEnd, render } = this._resize
+    const { _place: place, _size: size } = this
+    const c = this._fillContext({ x: 0, y: 0 }, { x: 0, y: 0 }, null)
+    runModifiers(modifiers, 'onEnd', c)
+    if (revert) {
+      Object.assign(size, this._startSize)
+      Object.assign(place, this._from)
+      if (render) this._write()
+      else Object.assign(el.style, this._startStyle)
+    } else if (
+      !e.cancelled &&
+      (c.position.x !== place.x ||
+        c.position.y !== place.y ||
+        c.size!.width !== size.width ||
+        c.size!.height !== size.height)
+    ) {
+      Object.assign(place, c.position)
+      Object.assign(size, c.size)
+      this._write()
+    }
+    this._space.release()
+    el.style.willChange = ''
+    onResizeEnd?.(this._toResizeEvent(e))
+    if (this._destroyed) return
+    const { total, velocity } = e.pointers[0]
+    if (!e.cancelled && e.input === 'pointer' && this._throw({ ...total }, { ...velocity })) return
+    this._rest()
   }
 
-  getSize() {
-    return { ...this.currentSize }
+  _rest(): void {
+    this._edges = null
+    if (!this._destroyed) this._resize.onResizeSettle?.(this.getSize())
   }
 
-  /**
-   * Update resize options in place. Safe mid-interaction — edge constraints
-   * and modifiers apply from the next move. Cursor is refreshed on next hover.
-   */
+  /** Go on with the speed of the release. Returns false if it was too slow for that. */
+  _throw(total: Point, v: Point): boolean {
+    const stop = coast(
+      v,
+      this._resize.momentum,
+      (dt) => {
+        total.x += v.x * dt
+        total.y += v.y * dt
+        this._pull(total, v, null)
+      },
+      () => this._halt!(),
+    )
+    if (!stop) return false
+    this._halt = () => {
+      stop()
+      this._halt = undefined
+      this._rest()
+    }
+    return true
+  }
+
+  _toResizeEvent(e: InteractionEvent): ResizeEvent {
+    const event = Object.assign(this._resizeEvent, e, this._size)
+    event.deltaWidth = this._size.width - this._startSize.width
+    event.deltaHeight = this._size.height - this._startSize.height
+    event.edges = { ...this._edges! }
+    return event
+  }
+
+  setSize(width: number, height: number): void {
+    this._halt?.()
+    this._size = { width, height }
+    if (this._resize.render) {
+      this._write()
+      return
+    }
+    this._element.style.width = `${width}px`
+    this._element.style.height = `${height}px`
+  }
+
+  getSize(): Size {
+    if (Number.isNaN(this._size.width)) {
+      const { width, height } = getComputedStyle(this._element)
+      this._size = { width: parseFloat(width) || 0, height: parseFloat(height) || 0 }
+    }
+    return { ...this._size }
+  }
+
+  /** Update resize options in place. Safe mid-interaction: limits apply from the next move. */
   updateOptions(partial: Partial<ResizeOptions>): void {
-    super.updateOptions(partial)
-    Object.assign(this.resizeOptions, partial)
-    if ('square' in partial && this.resizeOptions.square) {
-      this.resizeOptions.aspectRatio = 1
+    super.updateOptions({ ...partial, threshold: 0 })
+    const { modifiers } = this._resize
+    Object.assign(this._resize, partial)
+    if (this._active && this._edges && this._resize.modifiers !== modifiers) {
+      runModifiers(modifiers, 'onEnd', this._context)
+      runModifiers(this._resize.modifiers, 'onStart', this._context)
     }
   }
 
-  destroy() {
+  destroy(): void {
+    if (this._active) runModifiers(this._resize.modifiers, 'onEnd', this._context)
     super.destroy()
-    this.element.removeEventListener('pointermove', this.boundUpdateCursor)
-    this.element.style.cursor = ''
-    this.element.style.willChange = ''
+    this._halt?.()
+    this._hover.abort()
+    this._space.release()
+    this._showCursor(null)
+    this._element.style.willChange = ''
   }
 }
 
-// Factory function
+/** Make an element resizable, given itself or by selector. */
 export function resizable(element: HTMLElement | string, options?: ResizeOptions): Resizable {
-  const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-
-  if (!el) throw new Error(`Element not found: ${element}`)
-
-  return new Resizable(el, options)
+  return new Resizable(find(element), options)
 }
 
 export default resizable

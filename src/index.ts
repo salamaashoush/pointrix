@@ -1,22 +1,31 @@
 // Full pointrix bundle with all features
 
-export { pointrix, Pointrix, setMaxInteractions, getActiveInteractionCount } from './nano'
-export type { Point, PointerState, InteractionEvent, PointrixOptions } from './nano'
+export { pointrix, Pointrix, monitor, setMaxInteractions, getActiveInteractionCount } from './nano'
+export type { ByPointer, Monitor, Point, PointerState, InteractionEvent, PointrixOptions } from './nano'
 
 export { draggable, Draggable } from './drag'
 export type { DragOptions, DragEvent } from './drag'
 
 export { resizable, Resizable } from './resize'
-export type { ResizeOptions, ResizeEvent } from './resize'
+export type { Edge, ResizeOptions, ResizeEvent } from './resize'
 
 export { gesturable, Gesturable } from './gesture'
 export type { GestureOptions, GestureEvent } from './gesture'
 
-export { dropzone, Dropzone, DropzoneManager } from './dropzone'
-export type { DropzoneOptions, DropEvent } from './dropzone'
+export { closestCenter, closestCorners, dropzone, Dropzone, DropzoneManager } from './dropzone'
+export type { DropzoneOptions, DropEvent, Overlap } from './dropzone'
 
 export { sortable, Sortable } from './sortable'
-export type { SortableOptions, SortEvent, SortTransferEvent } from './sortable'
+export type { SortableOptions, SortEvent, SortStartEvent, SortTransferEvent } from './sortable'
+
+export { overlay } from './overlay'
+export type { Overlay, OverlayOptions, Preview } from './overlay'
+
+export { swipeOf } from './swipe'
+export type { Swipe } from './swipe'
+
+export type { Momentum } from './coast'
+export type { KeyAction, Keys } from './dom'
 
 export type { Modifier, ModifierContext, ActiveEdges, Rect } from './types'
 export { applyModifiers, prefersReducedMotion } from './types'
@@ -26,63 +35,52 @@ export * from './modifiers/index'
 export { setMessages, getMessages, announce } from './aria'
 export type { AriaMessages } from './aria'
 
-// Interactable factory that creates drag, resize, and gesture instances
-export interface InteractableOptions {
-  drag?: boolean | DragOptions
-  resize?: boolean | ResizeOptions
-  gesture?: boolean | GestureOptions
+import { find, listen } from './dom'
+import * as binders from './creators'
+import type { InteractableInstance, InteractableOptions } from './binding'
+export type { InteractableInstance, InteractableOptions } from './binding'
+
+export interface Interactable extends InteractableInstance {
+  /** Change options, or add and remove whole interactions. */
+  update(options: InteractableOptions): void
+  destroy(): void
 }
 
-import { DragOptions, Draggable } from './drag'
-import { ResizeOptions, Resizable } from './resize'
-import { GestureOptions, Gesturable } from './gesture'
-import { draggable } from './drag'
-import { resizable } from './resize'
-import { gesturable } from './gesture'
+/** Drag, resize and gesture on one element. */
+export function interactable(element: HTMLElement | string, options: InteractableOptions = {}): Interactable {
+  const binding = binders.interactable(find(element), options)
+  return Object.assign(binding.instance, { update: binding.update, destroy: binding.destroy })
+}
 
-export function interactable(element: HTMLElement | string, options: InteractableOptions = {}) {
-  const el = typeof element === 'string' ? document.querySelector<HTMLElement>(element) : element
-
-  if (!el) throw new Error(`Element not found: ${element}`)
-
-  let dragInstance: Draggable | null = null
-  let resizeInstance: Resizable | null = null
-  let gestureInstance: Gesturable | null = null
-
-  if (options.drag) {
-    const dragOptions = typeof options.drag === 'object' ? options.drag : {}
-    dragInstance = draggable(el, dragOptions)
+/**
+ * Every element that matches a selector, those added later included. An
+ * element that leaves the page is let go.
+ */
+export function interactAll(selector: string, options: InteractableOptions = {}, root: ParentNode = document) {
+  const found = new Map<HTMLElement, Interactable>()
+  const add = (el: HTMLElement) => found.has(el) || found.set(el, interactable(el, options))
+  const scan = () => {
+    for (const [el, instance] of found) {
+      if (el.isConnected) continue
+      instance.destroy()
+      found.delete(el)
+    }
+    for (const el of root.querySelectorAll<HTMLElement>(selector)) add(el)
   }
-
-  if (options.resize) {
-    const resizeOptions = typeof options.resize === 'object' ? options.resize : {}
-    resizeInstance = resizable(el, resizeOptions)
-  }
-
-  if (options.gesture) {
-    const gestureOptions = typeof options.gesture === 'object' ? options.gesture : {}
-    gestureInstance = gesturable(el, gestureOptions)
-  }
-
+  scan()
+  const watcher = new MutationObserver(scan)
+  watcher.observe(root, { childList: true, subtree: true })
+  // One that came to match by a new class is found when it is pressed.
+  const presses = listen(root, { pointerdown: scan }, { capture: true })
   return {
-    drag: dragInstance,
-    resize: resizeInstance,
-    gesture: gestureInstance,
-    destroy() {
-      dragInstance?.destroy()
-      resizeInstance?.destroy()
-      gestureInstance?.destroy()
+    get instances(): Interactable[] {
+      return [...found.values()]
     },
-  }
-}
-
-export function interactAll(selector: string, options: InteractableOptions = {}) {
-  const elements = document.querySelectorAll<HTMLElement>(selector)
-  const results = Array.from(elements).map((el) => interactable(el, options))
-  return {
-    instances: results,
     destroy() {
-      results.forEach((r) => r.destroy())
+      watcher.disconnect()
+      presses.abort()
+      for (const instance of found.values()) instance.destroy()
+      found.clear()
     },
   }
 }

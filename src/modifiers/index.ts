@@ -1,4 +1,5 @@
 export { restrict } from './restrict'
+export { atEnd } from './at-end'
 export { snapGrid } from './snap-grid'
 export { snapTargets } from './snap-targets'
 export { magneticSnap } from './magnetic-snap'

@@ -1,9 +1,12 @@
 {
   "name": "pointrix",
   "version": "1.1.0",
-  "description": "Ultra-fast, minimal drag/resize/gesture library. The smallest and fastest interactable elements library.",
+  "description": "Drag, drop, resize, sort and pinch for the web. Small, accessible, no dependencies, with React, Vue, Svelte, Solid and barq bindings.",
   "keywords": [
+    "accessible",
+    "barq",
     "drag",
+    "drag-and-drop",
     "draggable",
     "drop",
     "dropzone",
@@ -11,15 +14,20 @@
     "gesturable",
     "gesture",
     "interact",
+    "keyboard",
     "minimal",
     "pinch",
     "pointer",
+    "react",
     "resizable",
     "resize",
     "rotate",
+    "solid",
     "sortable",
+    "svelte",
     "tiny",
     "touch",
+    "vue",
     "zero-dependency"
   ],
   "homepage": "https://github.com/salamaashoush/pointrix#readme",
@@ -30,7 +38,7 @@
   "author": "salamaashoush@gmail.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/salamaashoush/pointrix"
+    "url": "git+https://github.com/salamaashoush/pointrix.git"
   },
   "files": [
     "dist/**/*.mjs",
@@ -47,55 +55,146 @@
   "types": "dist/pointrix.d.mts",
   "exports": {
     ".": {
-      "types": "./dist/pointrix.d.mts",
-      "import": "./dist/pointrix.mjs",
-      "require": "./dist/pointrix.cjs"
+      "import": {
+        "types": "./dist/pointrix.d.mts",
+        "default": "./dist/pointrix.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix.d.cts",
+        "default": "./dist/pointrix.cjs"
+      }
     },
     "./nano": {
-      "types": "./dist/pointrix-nano.d.mts",
-      "import": "./dist/pointrix-nano.mjs",
-      "require": "./dist/pointrix-nano.cjs"
+      "import": {
+        "types": "./dist/pointrix-nano.d.mts",
+        "default": "./dist/pointrix-nano.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-nano.d.cts",
+        "default": "./dist/pointrix-nano.cjs"
+      }
     },
     "./drag": {
-      "types": "./dist/pointrix-drag.d.mts",
-      "import": "./dist/pointrix-drag.mjs",
-      "require": "./dist/pointrix-drag.cjs"
+      "import": {
+        "types": "./dist/pointrix-drag.d.mts",
+        "default": "./dist/pointrix-drag.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-drag.d.cts",
+        "default": "./dist/pointrix-drag.cjs"
+      }
     },
     "./resize": {
-      "types": "./dist/pointrix-resize.d.mts",
-      "import": "./dist/pointrix-resize.mjs",
-      "require": "./dist/pointrix-resize.cjs"
+      "import": {
+        "types": "./dist/pointrix-resize.d.mts",
+        "default": "./dist/pointrix-resize.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-resize.d.cts",
+        "default": "./dist/pointrix-resize.cjs"
+      }
     },
     "./gesture": {
-      "types": "./dist/pointrix-gesture.d.mts",
-      "import": "./dist/pointrix-gesture.mjs",
-      "require": "./dist/pointrix-gesture.cjs"
+      "import": {
+        "types": "./dist/pointrix-gesture.d.mts",
+        "default": "./dist/pointrix-gesture.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-gesture.d.cts",
+        "default": "./dist/pointrix-gesture.cjs"
+      }
     },
     "./dropzone": {
-      "types": "./dist/pointrix-dropzone.d.mts",
-      "import": "./dist/pointrix-dropzone.mjs",
-      "require": "./dist/pointrix-dropzone.cjs"
+      "import": {
+        "types": "./dist/pointrix-dropzone.d.mts",
+        "default": "./dist/pointrix-dropzone.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-dropzone.d.cts",
+        "default": "./dist/pointrix-dropzone.cjs"
+      }
     },
     "./sortable": {
-      "types": "./dist/pointrix-sortable.d.mts",
-      "import": "./dist/pointrix-sortable.mjs",
-      "require": "./dist/pointrix-sortable.cjs"
+      "import": {
+        "types": "./dist/pointrix-sortable.d.mts",
+        "default": "./dist/pointrix-sortable.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-sortable.d.cts",
+        "default": "./dist/pointrix-sortable.cjs"
+      }
+    },
+    "./overlay": {
+      "import": {
+        "types": "./dist/pointrix-overlay.d.mts",
+        "default": "./dist/pointrix-overlay.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-overlay.d.cts",
+        "default": "./dist/pointrix-overlay.cjs"
+      }
     },
     "./modifiers": {
-      "types": "./dist/pointrix-modifiers.d.mts",
-      "import": "./dist/pointrix-modifiers.mjs",
-      "require": "./dist/pointrix-modifiers.cjs"
+      "import": {
+        "types": "./dist/pointrix-modifiers.d.mts",
+        "default": "./dist/pointrix-modifiers.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-modifiers.d.cts",
+        "default": "./dist/pointrix-modifiers.cjs"
+      }
     },
     "./react": {
-      "types": "./dist/pointrix-react.d.mts",
-      "import": "./dist/pointrix-react.mjs",
-      "require": "./dist/pointrix-react.cjs"
+      "import": {
+        "types": "./dist/pointrix-react.d.mts",
+        "default": "./dist/pointrix-react.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-react.d.cts",
+        "default": "./dist/pointrix-react.cjs"
+      }
     },
     "./vue": {
-      "types": "./dist/pointrix-vue.d.mts",
-      "import": "./dist/pointrix-vue.mjs",
-      "require": "./dist/pointrix-vue.cjs"
-    }
+      "import": {
+        "types": "./dist/pointrix-vue.d.mts",
+        "default": "./dist/pointrix-vue.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-vue.d.cts",
+        "default": "./dist/pointrix-vue.cjs"
+      }
+    },
+    "./barq": {
+      "import": {
+        "types": "./dist/pointrix-barq.d.mts",
+        "default": "./dist/pointrix-barq.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-barq.d.cts",
+        "default": "./dist/pointrix-barq.cjs"
+      }
+    },
+    "./solid": {
+      "import": {
+        "types": "./dist/pointrix-solid.d.mts",
+        "default": "./dist/pointrix-solid.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-solid.d.cts",
+        "default": "./dist/pointrix-solid.cjs"
+      }
+    },
+    "./svelte": {
+      "import": {
+        "types": "./dist/pointrix-svelte.d.mts",
+        "default": "./dist/pointrix-svelte.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-svelte.d.cts",
+        "default": "./dist/pointrix-svelte.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsdown",
@@ -104,43 +203,58 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "lint": "oxlint src/",
-    "lint:fix": "oxlint src/ --fix",
+    "lint": "oxlint src e2e scripts",
+    "lint:fix": "oxlint src e2e scripts --fix",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "typecheck": "tsc --noEmit",
     "demo": "vite",
-    "bench": "vitest bench",
     "bench:browser": "BENCH=1 playwright test",
-    "size": "bun run build && gzip -k dist/pointrix.mjs && ls -lh dist/pointrix.mjs dist/pointrix.mjs.gz && rm dist/pointrix.mjs.gz",
-    "size:check": "node scripts/size-check.mjs",
+    "size": "bun run build && bun scripts/size-check.mjs",
+    "size:check": "bun scripts/size-check.mjs",
     "prepublishOnly": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run build"
   },
   "devDependencies": {
-    "@playwright/test": "^1.40.0",
+    "@barqjs/core": "^0.2.0-next.6",
+    "@barqjs/vite": "^0.2.0-next.6",
+    "@barqjs/web": "^0.2.0-next.6",
+    "@dnd-kit/dom": "^0.5.4",
+    "@playwright/test": "1.64.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@vitest/coverage-v8": "^3.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "interactjs": "^1.10.27",
-    "jsdom": "^26.1.0",
-    "oxfmt": "^0.46.0",
-    "oxlint": "^1.0.0",
+    "jsdom": "^31.3.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsdown": "^0.21.0",
-    "typescript": "^5.8.0",
-    "vite": "^6.2.0",
-    "vitest": "^3.0.0",
+    "solid-js": "^2.0.6",
+    "sortablejs": "^1.15.7",
+    "svelte": "^5.63.0",
+    "tsdown": "^0.23.11",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
     "vue": "^3.5.0"
   },
   "peerDependencies": {
+    "@barqjs/core": ">=0.2.0-next.6",
     "react": ">=16.8.0",
-    "vue": ">=3.0.0"
+    "solid-js": ">=1.8.0",
+    "vue": ">=3.3.0"
   },
   "peerDependenciesMeta": {
+    "@barqjs/core": {
+      "optional": true
+    },
     "react": {
+      "optional": true
+    },
+    "solid-js": {
       "optional": true
     },
     "vue": {

@@ -247,8 +247,9 @@ describe('v-draggable directive', () => {
     app.mount(container)
 
     const el = container.querySelector('[data-testid="target"]') as HTMLElement
-    // Resizable sets position: relative on the element.
-    expect(el.style.position).toBe('relative')
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
+    el.dispatchEvent(new PointerEvent('pointermove', { clientX: 99, clientY: 50, bubbles: true }))
+    expect(el.style.cursor).toBe('ew-resize')
     app.unmount()
     container.remove()
   })

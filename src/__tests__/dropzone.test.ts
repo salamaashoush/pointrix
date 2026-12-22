@@ -52,7 +52,7 @@ describe('Dropzone', () => {
       const zone = new Dropzone(dropEl, { accept })
 
       expect(zone.accepts(dragEl)).toBe(true)
-      expect(accept).toHaveBeenCalledWith(dragEl)
+      expect(accept).toHaveBeenCalledWith(dragEl, undefined)
 
       const otherEl = createMockElement()
       otherEl.dataset.type = 'denied'

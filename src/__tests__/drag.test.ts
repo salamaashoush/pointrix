@@ -54,7 +54,7 @@ describe('Draggable', () => {
       flushRAF()
 
       // Y should remain 0
-      expect(el.style.transform).toBe('translate3d(50px, 0px, 0)')
+      expect(el.style.transform).toBe('translate3d(50px, 0px, 0px)')
 
       firePointerUp(document, { clientX: 50, clientY: 30 })
     })
@@ -67,7 +67,7 @@ describe('Draggable', () => {
       flushRAF()
 
       // X should remain 0
-      expect(el.style.transform).toBe('translate3d(0px, 50px, 0)')
+      expect(el.style.transform).toBe('translate3d(0px, 50px, 0px)')
 
       firePointerUp(document, { clientX: 30, clientY: 50 })
     })
@@ -426,7 +426,7 @@ describe('Draggable', () => {
       instance = new Draggable(el)
 
       instance.setPosition(100, 200)
-      expect(el.style.transform).toBe('translate3d(100px, 200px, 0)')
+      expect(el.style.transform).toBe('translate3d(100px, 200px, 0px)')
     })
 
     it('getPosition returns current position', () => {

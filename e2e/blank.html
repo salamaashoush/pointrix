@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>blank</title>
+    <style>
+      body {
+        margin: 0;
+        height: 3000px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      .box {
+        position: absolute;
+        width: 100px;
+        height: 100px;
+        background: #d3200d;
+      }
+      ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        height: 40px;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import * as pointrix from '/src/index.ts'
+      window.pointrix = pointrix
+      window.box = (left, top, css = '', parent = document.body) => {
+        const el = document.createElement('div')
+        el.className = 'box'
+        el.style.cssText = `left:${left}px;top:${top}px;${css}`
+        parent.append(el)
+        return el
+      }
+      window.list = (letters, css = '') => {
+        const el = document.createElement('ul')
+        el.style.cssText = css
+        for (const c of letters) {
+          const li = document.createElement('li')
+          li.textContent = li.id = c
+          el.append(li)
+        }
+        document.body.append(el)
+        return el
+      }
+      window.ready = true
+    </script>
+  </body>
+</html>

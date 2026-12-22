@@ -9,6 +9,9 @@ export interface SnapTarget {
   range?: number
 }
 
+/** Works out a target from the position of the pivot, or returns null for none. */
+export type SnapFunction = (x: number, y: number, context: ModifierContext) => SnapTarget | null | undefined
+
 /** Preset pivot positions */
 export type PivotPreset =
   | 'top-left'
@@ -40,8 +43,8 @@ export function resolvePivot(pivot: PivotPreset | { x: number; y: number }): { x
 }
 
 export interface SnapTargetsOptions {
-  /** Array of snap target positions */
-  targets: SnapTarget[]
+  /** Snap target positions, or functions that return one */
+  targets: Array<SnapTarget | SnapFunction>
   /** Default snap range in pixels (default: 50) */
   range?: number
   /**
@@ -98,8 +101,8 @@ export class SnapTargetsModifier implements Modifier {
         const parentRect = parent.getBoundingClientRect()
         const elRect = el.getBoundingClientRect()
         this.parentOffset = {
-          x: elRect.left - parentRect.left - context.startPosition.x,
-          y: elRect.top - parentRect.top - context.startPosition.y,
+          x: (elRect.left - parentRect.left) / (context.scale?.x ?? 1) - context.startPosition.x,
+          y: (elRect.top - parentRect.top) / (context.scale?.y ?? 1) - context.startPosition.y,
         }
       } else {
         this.parentOffset = { x: 0, y: 0 }
@@ -119,13 +122,16 @@ export class SnapTargetsModifier implements Modifier {
     let bestDx = 0
     let bestDy = 0
     let bestTargetIndex = -1
+    let best: SnapTarget | null = null
 
     for (const rp of resolvedPoints) {
       const checkX = context.position.x + (context.size ? context.size.width * rp.x : 0)
       const checkY = context.position.y + (context.size ? context.size.height * rp.y : 0)
 
       for (let ti = 0; ti < targets.length; ti++) {
-        const target = targets[ti]
+        const entry = targets[ti]
+        const target = typeof entry === 'function' ? entry(checkX, checkY, context) : entry
+        if (!target) continue
         const range = target.range ?? globalRange
 
         let targetX = target.x
@@ -158,12 +164,13 @@ export class SnapTargetsModifier implements Modifier {
           bestDx = dx
           bestDy = dy
           bestTargetIndex = ti
+          best = target
         }
       }
     }
 
     if (bestTargetIndex >= 0) {
-      this._snappedTarget = targets[bestTargetIndex]
+      this._snappedTarget = best
       this._snappedIndex = bestTargetIndex
       context.position.x += bestDx
       context.position.y += bestDy
