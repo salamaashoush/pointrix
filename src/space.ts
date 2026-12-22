@@ -58,15 +58,27 @@ function rotation(rotate: string): string {
   return `rotate${parts[3] ? `3d(${parts}` : parts[1] ? parts.join('(') : `(${rotate}`})`
 }
 
+/** How much CSS zoom applies to an element. Safari and Chrome had zoom for years before they had the property. */
+export function zoomOf(el: Element): number {
+  let zoomed = (el as { currentCSSZoom?: number }).currentCSSZoom
+  if (zoomed) return zoomed
+  zoomed = 1
+  for (
+    let p: Element | null = el;
+    p;
+    p = p.assignedSlot ?? p.parentElement ?? ((p.getRootNode() as ShadowRoot).host || null)
+  )
+    zoomed *= +getComputedStyle(p).zoom || 1
+  return zoomed
+}
+
 /** Whatever scales, rotates or zooms the pixels of the element's `transform`, in any ancestor. */
 function toScreen(el: Element): DOMMatrix {
   let m = new DOMMatrix()
-  let zoomed = 1
   for (let node: Element | undefined = el; node;) {
     if (node !== el && 'getScreenCTM' in node)
       return DOMMatrix.fromMatrix((node as SVGGraphicsElement).getScreenCTM()!).multiply(m)
-    const { display, rotate, scale, transform, zoom } = getComputedStyle(node)
-    zoomed *= +zoom || 1
+    const { display, rotate, scale, transform } = getComputedStyle(node)
     // These have no box of their own to transform.
     if (display !== 'inline' && display !== 'contents')
       m = new DOMMatrix(
@@ -79,8 +91,7 @@ function toScreen(el: Element): DOMMatrix {
     if (node.matches(':is(:modal, :popover-open, :fullscreen)')) break
     node = node.assignedSlot ?? node.parentElement ?? (node.getRootNode() as ShadowRoot).host
   }
-  // Safari and Chrome had zoom for years before they had this property.
-  return m.scale((el as { currentCSSZoom?: number }).currentCSSZoom ?? zoomed)
+  return m.scale(zoomOf(el))
 }
 
 /**
