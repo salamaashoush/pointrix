@@ -7,8 +7,23 @@ async function centre(of: Locator) {
 }
 async function carry(page: Page, what: Locator, to: Locator) {
   await what.scrollIntoViewIfNeeded()
-  // Cards still move a little as they come into view.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  // Cards still move as they come into view, for longer on a slow machine. A press beside it would do nothing.
+  await expect
+    .poll(() =>
+      what.evaluate(async (el) => {
+        const place = () => {
+          const r = el.getBoundingClientRect()
+          return [r.x + r.width / 2, r.y + r.height / 2] as const
+        }
+        const [x, y] = place()
+        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+        const [nx, ny] = place()
+        if (Math.hypot(nx - x, ny - y) > 0.1) return 'moving'
+        const hit = document.elementFromPoint(nx, ny)
+        return el.contains(hit) || hit?.contains(el) ? 'ready' : `under ${hit?.className}`
+      }),
+    )
+    .toBe('ready')
   const [x, y] = await centre(what)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -25,6 +40,8 @@ test.describe('the workspace at the top', () => {
   const order = (page: Page) => page.locator('.todo li:not(.pointrix-overlay)').allTextContents()
 
   test('a cursor shows what can be done, once', async ({ page }) => {
+    // Several seconds of show, and more on a slow machine.
+    test.slow()
     await page.setViewportSize({ width: 1360, height: 860 })
     await page.goto('')
     await expect(page.locator('.says')).toHaveText('sortable(list)')
