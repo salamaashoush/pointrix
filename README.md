@@ -4,7 +4,7 @@ Drag, drop, resize, sort and pinch for the web, with no dependencies.
 
 - **Feels right.** Elements stay under the pointer inside scaled, rotated and scrolling parents, keep their own rotation and scale, and go back when a drag is cancelled.
 - **Works without a mouse.** Every draggable and sortable can be moved with the keyboard, and says so to screen readers.
-- **Small.** 7.6 KB gzipped for dragging, 10.9 KB for sortable lists and grids, 19.6 KB for everything.
+- **Small.** 7.7 KB gzipped for dragging, 11.0 KB for sortable lists and grids, 19.6 KB for everything.
 - **Fast.** The least main-thread work per frame of the libraries we [measured](#benchmarks), from single drags to lists of 1,000.
 - **At home in your framework.** Bindings for [React](#react), [Vue](#vue-3), [Svelte](#svelte), [Solid](#solid) and [barq](#barq).
 
@@ -812,11 +812,11 @@ What an app ships for one import, minified and gzipped, shared parts included. `
 | Import                          |    Size |
 | ------------------------------- | ------: |
 | `pointrix/gesture`              |  3.7 KB |
-| `pointrix/resize`               |  5.9 KB |
-| `pointrix/drag`                 |  7.6 KB |
+| `pointrix/resize`               |  6.0 KB |
+| `pointrix/drag`                 |  7.7 KB |
 | `useDraggable` from any binding |  8.1 KB |
-| `pointrix/sortable`             | 10.9 KB |
-| drag, dropzone and sortable     | 14.2 KB |
+| `pointrix/sortable`             | 11.0 KB |
+| drag, dropzone and sortable     | 14.3 KB |
 | everything                      | 19.6 KB |
 
 Sub-paths share their common parts, and importing one thing from `pointrix` costs the same as importing it from its sub-path.

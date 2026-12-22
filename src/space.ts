@@ -61,10 +61,12 @@ function rotation(rotate: string): string {
 /** Whatever scales, rotates or zooms the pixels of the element's `transform`, in any ancestor. */
 function toScreen(el: Element): DOMMatrix {
   let m = new DOMMatrix()
+  let zoomed = 1
   for (let node: Element | undefined = el; node;) {
     if (node !== el && 'getScreenCTM' in node)
       return DOMMatrix.fromMatrix((node as SVGGraphicsElement).getScreenCTM()!).multiply(m)
-    const { display, rotate, scale, transform } = getComputedStyle(node)
+    const { display, rotate, scale, transform, zoom } = getComputedStyle(node)
+    zoomed *= +zoom || 1
     // These have no box of their own to transform.
     if (display !== 'inline' && display !== 'contents')
       m = new DOMMatrix(
@@ -77,7 +79,8 @@ function toScreen(el: Element): DOMMatrix {
     if (node.matches(':is(:modal, :popover-open, :fullscreen)')) break
     node = node.assignedSlot ?? node.parentElement ?? (node.getRootNode() as ShadowRoot).host
   }
-  return m.scale((el as { currentCSSZoom?: number }).currentCSSZoom)
+  // Safari and Chrome had zoom for years before they had this property.
+  return m.scale((el as { currentCSSZoom?: number }).currentCSSZoom ?? zoomed)
 }
 
 /**

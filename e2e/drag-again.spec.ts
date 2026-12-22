@@ -7,8 +7,11 @@ declare const window: any
 for (const [name, css, parent] of [
   ['with a perspective of its own', 'transform: perspective(400px) rotateY(40deg)', ''],
   ['inside CSS zoom', '', 'zoom: 1.5'],
+  ['inside CSS zoom, without currentCSSZoom', '', 'zoom: 1.5'],
 ] as const) {
   test(`an element ${name} does not jump or bend when dragged again`, async ({ page }) => {
+    if (name.includes('without'))
+      await page.addInitScript(() => delete (Element.prototype as { currentCSSZoom?: number }).currentCSSZoom)
     await page.goto('/e2e/blank.html')
     await page.waitForFunction(() => window.ready)
     await page.evaluate(
