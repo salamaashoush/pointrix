@@ -140,7 +140,13 @@ void main() {
 }`
 
 export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    powerPreference: 'high-performance',
+    // Once all is still nothing is drawn any more, and the picture has to outlast a repaint of the page.
+    preserveDrawingBuffer: true,
+  })
   const info = gl?.getExtension('WEBGL_debug_renderer_info')
   const renderer = String(gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
   // Without a graphics card the page itself would pay for every frame. A picture of the same takes its place.
