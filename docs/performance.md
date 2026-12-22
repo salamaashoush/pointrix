@@ -27,6 +27,8 @@ All of these fit in a frame on a fast machine. The difference shows on slow phon
 
 Measured the same way, three runs each, with Moveable 0.53 and Selecto 1.26. Moveable also draws its own frame around every element it moves, which pointrix leaves to you, and that is part of its time.
 
+The newer blocks have nothing to compare with here. In ms of main thread per frame, in Chromium on the same kind of machine: resizing 200 elements as a [group](group.md) takes 0.92, sorting in a [list of 100,000 rows](virtual.md) 0.32, and dragging among 1,000 [walls](recipes.md#walls) 0.28.
+
 ## Setup
 
 Making 1,000 items sortable takes 4.5 ms. SortableJS takes 0.3 ms and dnd-kit 11 ms. Most of it goes into the attributes that make each item work with a keyboard and a screen reader, which SortableJS does not have.
@@ -35,21 +37,25 @@ Making 1,000 items sortable takes 4.5 ms. SortableJS takes 0.3 ms and dnd-kit 11
 
 | Import                                                       |    Size |
 | ------------------------------------------------------------ | ------: |
-| `pointrix/gesture`                                           |  4.1 KB |
-| `pointrix/select`                                            |  4.3 KB |
-| `pointrix/viewport`                                          |  5.5 KB |
-| `pointrix/rotate`                                            |  5.6 KB |
-| `pointrix/drag`                                              |  8.9 KB |
-| `pointrix/resize`                                            |  9.1 KB |
-| `useDraggable` from any binding                              |  9.4 KB |
-| `pointrix/canvas`                                            |  9.8 KB |
-| `pointrix/sortable-core`                                     | 11.8 KB |
-| `pointrix/sortable`                                          | 13.0 KB |
-| an editor: drag, resize, rotate, select, viewport and guides | 16.3 KB |
-| drag, dropzone and sortable                                  | 17.6 KB |
-| everything                                                   | 31.3 KB |
+| `pointrix/gamepad`                                           |  1.0 KB |
+| `pointrix/native`                                            |  1.9 KB |
+| `pointrix/gesture`                                           |  4.2 KB |
+| `pointrix/select`                                            |  4.5 KB |
+| `pointrix/viewport`                                          |  5.6 KB |
+| `pointrix/rotate`                                            |  7.7 KB |
+| `pointrix/drag`                                              |  9.2 KB |
+| `pointrix/resize`                                            |  9.8 KB |
+| `useDraggable` from any binding                              |  9.5 KB |
+| `pointrix/virtual`                                           |  9.5 KB |
+| `pointrix/canvas`                                            | 10.0 KB |
+| `pointrix/sortable-core`                                     | 12.0 KB |
+| `pointrix/sortable`                                          | 13.2 KB |
+| `pointrix/group`                                             | 15.5 KB |
+| an editor: drag, resize, rotate, select, viewport and guides | 18.9 KB |
+| drag, dropzone and sortable                                  | 17.8 KB |
+| everything                                                   | 41.4 KB |
 
-Minified and gzipped, shared parts included. Bundled the same way, interact.js is 29.2 KB, SortableJS 12.4 KB, and dnd-kit 30.8 KB for dragging and 35.4 KB for sorting. So SortableJS is a little smaller than `pointrix/sortable` and a little larger than `sortable-core`, and has no keyboard control. Moveable is 75.5 KB, and Selecto, which chooses with a box, another 18.3 KB.
+Modifiers add 0.1 to 2.4 KB each. Minified and gzipped, shared parts included. Bundled the same way, interact.js is 29.2 KB, SortableJS 12.4 KB, and dnd-kit 30.8 KB for dragging and 35.4 KB for sorting. So SortableJS is a little smaller than `pointrix/sortable` and a little larger than `sortable-core`, and has no keyboard control. Moveable is 75.5 KB, and Selecto, which chooses with a box, another 18.3 KB.
 
 `bun run size` prints these numbers, and CI fails when a budget is passed.
 

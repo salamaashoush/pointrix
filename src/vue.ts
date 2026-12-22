@@ -55,6 +55,9 @@ export const useRotatable = /* @__PURE__ */ createComposable(binders.rotatable)
 export const useSelectable = /* @__PURE__ */ createComposable(binders.selectable)
 export const useViewport = /* @__PURE__ */ createComposable(binders.viewport)
 export const useCanvasDrag = /* @__PURE__ */ createComposable(binders.canvasDrag)
+export const useGroup = /* @__PURE__ */ createComposable(binders.group)
+export const useVirtualSortable = /* @__PURE__ */ createComposable(binders.virtualSortable)
+export const useNativeDrop = /* @__PURE__ */ createComposable(binders.nativeDrop)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createComposable(binders.interactable)
 
@@ -103,6 +106,9 @@ export const vSortable = /* @__PURE__ */ createDirective(binders.sortable)
 export const vRotatable = /* @__PURE__ */ createDirective(binders.rotatable)
 export const vSelectable = /* @__PURE__ */ createDirective(binders.selectable)
 export const vViewport = /* @__PURE__ */ createDirective(binders.viewport)
+export const vGroup = /* @__PURE__ */ createDirective(binders.group)
+export const vVirtualSortable = /* @__PURE__ */ createDirective(binders.virtualSortable)
+export const vNativeDrop = /* @__PURE__ */ createDirective(binders.nativeDrop)
 export const vInteractable = /* @__PURE__ */ createDirective(binders.interactable)
 
 /** Registers every directive: `app.use(PointrixPlugin)`. */
@@ -116,6 +122,9 @@ export const PointrixPlugin = {
     app.directive('rotatable', vRotatable)
     app.directive('selectable', vSelectable)
     app.directive('viewport', vViewport)
+    app.directive('group', vGroup)
+    app.directive('virtual-sortable', vVirtualSortable)
+    app.directive('native-drop', vNativeDrop)
     app.directive('interactable', vInteractable)
   },
 }
@@ -143,4 +152,10 @@ export type {
   View,
   CanvasDragOptions,
   CanvasDragEvent,
+  GroupOptions,
+  GroupEvent,
+  VirtualSortableOptions,
+  VirtualSortEvent,
+  NativeDropOptions,
+  NativeDrop,
 } from './index'

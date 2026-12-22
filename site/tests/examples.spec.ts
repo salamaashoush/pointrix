@@ -21,9 +21,15 @@ test.describe('design tool', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1300, height: 800 })
     await page.goto('examples/design/')
+    // The view fits itself to the window first.
+    await page.waitForFunction(() => document.fonts.status === 'loaded')
+    await frames(page)
   })
   const shape = (page: Page, i: number) => page.locator('.shape').nth(i)
   const field = (page: Page, name: string) => page.locator(`#fields [name=${name}]`)
+  /** Some browsers tell the place of the mouse in whole pixels only, which is about a degree at a knob. */
+  const turnedBy = (page: Page, angle: number) =>
+    expect.poll(async () => Math.abs(Number(await field(page, 'angle').inputValue()) - angle)).toBeLessThanOrEqual(2)
 
   test('drags a new shape in, and undoes it', async ({ page }) => {
     await pull(page, await middle(page.locator('.strip').getByRole('button', { name: 'Ellipse' })), [1150, 600])
@@ -54,11 +60,148 @@ test.describe('design tool', () => {
     expect((await middle(b))[1]).toBeCloseTo(other[1], 0)
   })
 
+  test('what was moved turns around its own centre, and Alt resizes from there', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [900, 520])
+    const before = await middle(box)
+    await pull(page, await middle(page.locator('.handles .knob')), [before[0] + 200, before[1]])
+    await turnedBy(page, 90)
+    const turned = await middle(box)
+    expect(Math.hypot(turned[0] - before[0], turned[1] - before[1])).toBeLessThan(1.5)
+    await page.keyboard.down('Alt')
+    const [x, y] = await middle(page.locator('.handles .s.e'))
+    await pull(page, [x, y], [x - 30, y + 40])
+    await page.keyboard.up('Alt')
+    const grown = await middle(box)
+    expect(Math.hypot(grown[0] - before[0], grown[1] - before[1])).toBeLessThan(1.5)
+    expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(190)
+  })
+
+  test('Shift moves straight, Ctrl does not snap, and a round shape aligns by what is seen of it', async ({ page }) => {
+    const ball = shape(page, 5)
+    const rect = (await shape(page, 6).boundingBox())!
+    const start = await middle(ball)
+    const lines = page.locator('#lines .line')
+    // Turned by 45 degrees, the corners of its box reach far out, but the ball does not.
+    await ball.click()
+    await field(page, 'angle').fill('45')
+    await field(page, 'angle').press('Enter')
+    const radius =
+      (90 * (await ball.evaluate((el) => new DOMMatrix(getComputedStyle(el.parentElement!).transform).a))) / 2
+    await page.mouse.move(...start)
+    await page.mouse.down()
+    // Its right side comes near the right side of the rectangle.
+    await page.mouse.move(rect.x + rect.width - radius + 4, start[1] - 30, { steps: 8 })
+    await frames(page)
+    expect((await middle(ball))[0] + radius).toBeCloseTo(rect.x + rect.width, 0)
+    await expect(lines.first()).toBeVisible()
+    await page.keyboard.down('Control')
+    await frames(page)
+    expect((await middle(ball))[0] + radius).toBeCloseTo(rect.x + rect.width + 4, 0)
+    await expect(lines).toHaveCount(0)
+    await page.keyboard.up('Control')
+    await page.keyboard.down('Shift')
+    await frames(page)
+    expect((await middle(ball))[1]).toBeCloseTo(start[1], 1)
+    await page.mouse.up()
+    await page.keyboard.up('Shift')
+    // Begun with Shift, it is still chosen.
+    await page.keyboard.down('Shift')
+    await pull(page, await middle(ball), [start[0] + 10, start[1] + 90])
+    await page.keyboard.up('Shift')
+    await expect(ball).toHaveClass(/selected/)
+    expect((await middle(ball))[1]).toBeGreaterThan(start[1] + 60)
+  })
+
+  test('a shape under another one can still be turned', async ({ page }) => {
+    const ball = shape(page, 5)
+    // Its knob comes to lie under the rectangle, which is above it.
+    const [x, y] = await middle(shape(page, 6))
+    await pull(page, await middle(ball), [x, y + 60])
+    const before = await middle(ball)
+    const rect = await middle(shape(page, 6))
+    await pull(page, await middle(page.locator('.handles .knob')), [before[0] + 150, before[1]])
+    await turnedBy(page, 90)
+    const after = await middle(ball)
+    expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeLessThan(1)
+    expect(await middle(shape(page, 6))).toEqual(rect)
+  })
+
+  test('turns around a pivot that is put on a corner, and takes it back', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [980, 420])
+    const start = (await box.boundingBox())!
+    await page.getByRole('button', { name: 'Pivot', exact: true }).click()
+    const pivot = page.locator('.handles .pivot')
+    await pull(page, await middle(pivot), [start.x, start.y])
+    // Moving it leaves the shape alone.
+    const same = (await box.boundingBox())!
+    expect(Math.hypot(same.x - start.x, same.y - start.y)).toBeLessThan(1)
+    const corner = await middle(pivot)
+    expect(Math.hypot(corner[0] - start.x, corner[1] - start.y)).toBeLessThan(1)
+    const knob = await middle(page.locator('.handles .knob'))
+    await pull(page, knob, [corner[0] + 120, corner[1] + 60], [corner[0], corner[1] + 160])
+    const now = await middle(pivot)
+    expect(Math.hypot(now[0] - corner[0], now[1] - corner[1])).toBeLessThan(1)
+    expect(Number(await field(page, 'angle').inputValue())).toBeGreaterThan(80)
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+    const back = (await box.boundingBox())!
+    expect(Math.hypot(back.x - start.x, back.y - start.y)).toBeLessThan(1)
+    await expect(page.locator('#pivot')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('resizes several at once, and undoes it', async ({ page }) => {
+    const [a, b] = [shape(page, 5), shape(page, 6)]
+    await a.click()
+    await b.click({ modifiers: ['Shift'] })
+    const [before, other] = [(await a.boundingBox())!, (await b.boundingBox())!]
+    const [x, y] = await middle(page.locator('.handles .s.e'))
+    await pull(page, [x, y], [x - 60, y + 100])
+    const [now, then] = [(await a.boundingBox())!, (await b.boundingBox())!]
+    expect(now.width).toBeLessThan(before.width - 20)
+    expect(then.height).toBeGreaterThan(other.height + 20)
+    expect(then.width / other.width).toBeCloseTo(now.width / before.width, 1)
+    await page.keyboard.press('Control+z')
+    expect((await a.boundingBox())!.width).toBeCloseTo(before.width, 0)
+    expect((await b.boundingBox())!.height).toBeCloseTo(other.height, 0)
+  })
+
+  test('keeps proportions with the lock and with Shift', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [900, 400])
+    const size = async () => [
+      Number(await field(page, 'width').inputValue()),
+      Number(await field(page, 'height').inputValue()),
+    ]
+    const ratio = async () => {
+      const [w, h] = await size()
+      return w / h
+    }
+    const grow = async () => {
+      const [x, y] = await middle(page.locator('.handles .s.e'))
+      await pull(page, [x, y], [x + 60, y + 10])
+    }
+    await page.keyboard.down('Shift')
+    await grow()
+    await page.keyboard.up('Shift')
+    expect((await size())[0]).toBeGreaterThan(180)
+    expect(await ratio()).toBeCloseTo(150 / 90, 1)
+    await page.getByRole('button', { name: 'Keep ratio' }).click()
+    await grow()
+    expect(await ratio()).toBeCloseTo(150 / 90, 1)
+    await field(page, 'width').fill('300')
+    await field(page, 'width').press('Enter')
+    expect(await size()).toEqual([300, 180])
+    await page.getByRole('button', { name: 'Keep ratio' }).click()
+    await grow()
+    expect(await ratio()).toBeGreaterThan(1.75)
+  })
+
   test('turns with the knob, and resizes what is turned', async ({ page }) => {
     await expect(field(page, 'angle')).toHaveValue('-18')
     const [cx, cy] = await middle(shape(page, 2))
-    await pull(page, await middle(page.locator('.knob')), [cx + 60, cy - 60], [cx + 90, cy])
-    await expect(field(page, 'angle')).toHaveValue('90')
+    await pull(page, await middle(page.locator('.handles .knob')), [cx + 60, cy - 60], [cx + 90, cy])
+    await turnedBy(page, 90)
     const width = Number(await field(page, 'width').inputValue())
     const corner = page.locator('.handles .s.e')
     const [x, y] = await middle(corner)
@@ -207,4 +350,221 @@ test('events in the planner move, stretch, and are drawn', async ({ page }) => {
   await expect(page.getByRole('group', { name: /Something new 8:30 to .*, Wednesday/ })).toBeFocused()
   await page.keyboard.press('Delete')
   await expect(page.getByRole('group', { name: /Something new/ })).toHaveCount(0)
+})
+
+test.describe('dashboard builder', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await page.goto('examples/dashboard/')
+  })
+  const layout = async (page: Page) =>
+    JSON.parse((await page.locator('#layout').textContent())!) as Array<{
+      kind: string
+      x: number
+      y: number
+      w: number
+      h: number
+    }>
+  /** None lies on another, and none hangs in the air. */
+  const sound = async (page: Page) => {
+    const all = await layout(page)
+    for (const a of all) {
+      expect(a.x).toBeGreaterThanOrEqual(0)
+      expect(a.x + a.w).toBeLessThanOrEqual(12)
+      const over = (b: typeof a, y: number) =>
+        a !== b && a.x < b.x + b.w && b.x < a.x + a.w && y < b.y + b.h && b.y < y + a.h
+      expect(all.some((b) => over(b, a.y))).toBe(false)
+      expect(a.y === 0 || all.some((b) => over(b, a.y - 1))).toBe(true)
+    }
+    return all
+  }
+  const find = async (page: Page, kind: string) => (await sound(page)).find((c) => c.kind === kind)!
+
+  test('widgets move, make room, and grow, and Escape puts all back', async ({ page }) => {
+    const start = await sound(page)
+    const widget = page.locator('.widget.visitors')
+    const r = (await widget.boundingBox())!
+    const cell = (await page.locator('#tiles').evaluate((el) => el.clientWidth + 14)) / 12
+    await page.mouse.move(r.x + 60, r.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(r.x + 60 + cell * 4, r.y + 30, { steps: 10 })
+    await expect(page.locator('#landing')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    expect(await layout(page)).toEqual(start)
+    await expect.poll(async () => Math.round((await widget.boundingBox())!.x)).toBe(Math.round(r.x))
+
+    await pull(page, [r.x + 60, r.y + 20], [r.x + 60 + cell * 4, r.y + 30])
+    expect(await find(page, 'visitors')).toMatchObject({ x: 4, y: 0 })
+    await expect.poll(async () => Math.round((await widget.boundingBox())!.x)).toBe(Math.round(r.x + cell * 4))
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+    const [cx, cy] = await middle(widget.locator('.corner'))
+    await pull(page, [cx, cy], [cx + cell * 2, cy + 90])
+    expect(await find(page, 'visitors')).toMatchObject({ w: 5, h: 3 })
+  })
+
+  test('new ones are dropped in, and others taken away', async ({ page }) => {
+    const r = (await page.locator('#tiles').boundingBox())!
+    await pull(page, await middle(page.locator('.tool', { hasText: 'Note' })), [r.x + r.width - 60, r.y + 60])
+    await expect(page.locator('.widget')).toHaveCount(7)
+    expect((await sound(page)).filter((c) => c.kind === 'note' && c.x === 9 && c.y === 0)).toHaveLength(1)
+    await page.getByRole('button', { name: 'Remove Goal' }).click()
+    await expect(page.locator('.widget')).toHaveCount(6)
+    await sound(page)
+  })
+
+  test('one key press is one place', async ({ page }) => {
+    await page.locator('.widget.visitors').focus()
+    for (const key of ['Space', 'ArrowRight', 'ArrowRight', 'Space']) await page.keyboard.press(key)
+    expect((await find(page, 'visitors')).x).toBe(2)
+    await page.locator('.widget.goal .corner').focus()
+    await page.keyboard.press('ArrowRight')
+    expect((await find(page, 'goal')).w).toBe(4)
+  })
+})
+
+test.describe('video timeline', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 800 })
+    await page.goto('examples/timeline/')
+  })
+  const label = (page: Page, scene: string) => page.locator(`.clip.${scene}`).first().getAttribute('aria-label')
+
+  test('clips stop at each other, change tracks, and never overlap', async ({ page }) => {
+    const dusk = page.locator('.clip.dusk')
+    const [x, y] = await middle(dusk)
+    // Its end comes near the beginning of the night, which is at 18.5 s already. Two seconds on, it meets 14 s.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 84, y, { steps: 8 })
+    await frames(page)
+    await expect(page.locator('#snap')).toBeVisible()
+    await page.keyboard.down('Control')
+    await frames(page)
+    await expect(page.locator('#snap')).toBeHidden()
+    await page.keyboard.up('Control')
+    await frames(page)
+    await page.mouse.up()
+    expect(await label(page, 'dusk')).toBe('Dusk, 0:14.0 to 0:20.5, track 2')
+    // Onto the track below, where it does not fit, so it goes to the nearest place where it does.
+    const [nx, ny] = await middle(dusk)
+    await pull(page, [nx, ny], [nx, ny + 58])
+    expect(await label(page, 'dusk')).toBe('Dusk, 0:25.5 to 0:32.0, track 3')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    expect(await label(page, 'dusk')).toBe('Dusk, 0:14.0 to 0:20.5, track 2')
+  })
+
+  test('are trimmed up to their neighbours, and cut at the playhead', async ({ page }) => {
+    const [x, y] = await middle(page.locator('.clip.dawn .right'))
+    await pull(page, [x, y], [x - 90, y])
+    expect(await label(page, 'dawn')).toBe('Dawn, 0:00.0 to 0:04.0, track 3')
+    const [bx, by] = await middle(page.locator('.clip.noon .left'))
+    await pull(page, [bx, by], [bx - 200, by])
+    expect(await label(page, 'noon')).toBe('Noon, 0:04.0 to 0:14.0, track 3')
+    const ruler = (await page.locator('#lanes').boundingBox())!
+    await page.mouse.click(ruler.x + 44 * 8, ruler.y - 10)
+    await expect(page.locator('#clock')).toHaveText('0:08.0')
+    await expect(page.locator('#screen')).toHaveAttribute('data-scene', 'noon')
+    await page.locator('.clip.noon b').click()
+    await page.getByRole('button', { name: 'Cut' }).click()
+    await expect(page.locator('.clip.noon')).toHaveCount(2)
+    await page.keyboard.press('Delete')
+    await expect(page.locator('.clip.noon')).toHaveCount(1)
+  })
+
+  test('the playhead goes by hand and by key, and it plays', async ({ page }) => {
+    const [x, y] = await middle(page.locator('#head .grip'))
+    await pull(page, [x, y], [x + 440, y])
+    await expect(page.locator('#clock')).toHaveText('0:14.0')
+    await page.locator('#head').focus()
+    for (const key of ['Space', 'ArrowRight', 'ArrowRight', 'Space']) await page.keyboard.press(key)
+    await expect(page.locator('#clock')).toHaveText('0:15.0')
+    await expect(page.locator('#screen')).toHaveAttribute('data-scene', 'dusk')
+    await page.getByRole('button', { name: 'Play' }).click()
+    await expect(page.locator('#clock')).toHaveText(/0:1[56]\.[5-9]/)
+    await page.getByRole('button', { name: 'Pause' }).click()
+  })
+})
+
+test.describe('photo crop', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1300, height: 800 })
+    await page.goto('examples/crop/')
+    await expect(page.locator('#size')).toHaveText(/\d+ × \d+/)
+  })
+  const inside = async (page: Page) => {
+    const [f, t] = [(await page.locator('#frame').boundingBox())!, (await page.locator('#table').boundingBox())!]
+    expect(f.x).toBeGreaterThanOrEqual(t.x - 0.6)
+    expect(f.y).toBeGreaterThanOrEqual(t.y - 0.6)
+    expect(f.x + f.width).toBeLessThanOrEqual(t.x + t.width + 0.6)
+    expect(f.y + f.height).toBeLessThanOrEqual(t.y + t.height + 0.6)
+    return f
+  }
+
+  test('the frame keeps its ratio and stays inside, from every handle', async ({ page }) => {
+    for (const [name, ratio] of [
+      ['16:9', 16 / 9],
+      ['4:5', 0.8],
+    ] as const) {
+      await page.locator(`[value="${name}"]`).check({ force: true })
+      for (const grip of [
+        '.top.left',
+        '.top.right',
+        '.bottom.right',
+        '.bottom.left',
+        '.side.top',
+        '.side.right',
+        '.side.bottom',
+        '.side.left',
+      ]) {
+        const [x, y] = await middle(page.locator(`#frame ${grip}`))
+        const out = [
+          grip.includes('left') ? -900 : grip.includes('right') ? 900 : 0,
+          grip.includes('top') ? -900 : grip.includes('bottom') ? 900 : 0,
+        ]
+        // Far out, and a good way back in.
+        for (const by of [1, -0.12]) {
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          await page.mouse.move(x + out[0] * by, y + out[1] * by, { steps: 6 })
+          await frames(page)
+          const f = await inside(page)
+          expect(f.width / f.height).toBeCloseTo(ratio, 1)
+          await page.keyboard.press('Escape')
+          await page.mouse.up()
+        }
+      }
+    }
+  })
+
+  test('straightens, and the result has no empty corner', async ({ page }) => {
+    await page.locator('#dial').focus()
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+ArrowRight')
+    await expect(page.locator('#degrees')).toHaveText('30.0°')
+    // As large as it gets.
+    const [x, y] = await middle(page.locator('#frame .bottom.right'))
+    await pull(page, [x, y], [x + 500, y + 500])
+    const [a, b] = await middle(page.locator('#frame .top.left'))
+    await pull(page, [a, b], [a - 500, b - 500])
+    await inside(page)
+    const empty = await page.locator('#result').evaluate((el) => {
+      const canvas = el as HTMLCanvasElement
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+      let n = 0
+      for (let i = 3; i < data.length; i += 4) if (data[i] < 200) n++
+      return n
+    })
+    expect(empty).toBeLessThan(8)
+  })
+
+  test('opens a photo and saves what was cut out', async ({ page }) => {
+    const picker = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Open a photo' }).click()
+    await (await picker).setFiles(['site/public/og.png'])
+    await page.locator('[value="1:1"]').check({ force: true })
+    await expect(page.locator('#size')).toHaveText('517 × 517')
+    const file = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Save' }).click()
+    expect((await file).suggestedFilename()).toBe('cropped.png')
+  })
 })

@@ -126,6 +126,18 @@ test.describe('selectable', () => {
     expect((await log(page)).at(-1)).toBe('')
   })
 
+  test('handles named in ignoreFrom do not change what is chosen', async ({ page }) => {
+    await page.evaluate(() => {
+      document.querySelector('#i0')!.innerHTML = '<b class="grip" style="position:absolute;inset:0">g</b>'
+      window.s.updateOptions({ ignoreFrom: '.grip' })
+      window.s.select([document.querySelector('#i0')])
+    })
+    await page.keyboard.down('Shift')
+    await page.mouse.click(100, 100)
+    await page.keyboard.up('Shift')
+    expect(await chosen(page)).toBe('i0')
+  })
+
   test('Escape gives back what was chosen before the box', async ({ page }) => {
     await page.mouse.click(400, 100)
     await press(page, 20, 200, [250, 100])
@@ -396,4 +408,165 @@ test.describe('canvasDrag', () => {
     await expect.poll(() => log(page), { timeout: 6000 }).toEqual(['a', 'a rests', 'b', 'b rests'])
     expect((await things(page))[1][0]).toBeGreaterThan(180)
   })
+})
+
+test.describe('a pivot', () => {
+  /** Where the middle, and a place given as shares of the size, are on screen. */
+  const at = (page: Page, x: number, y: number) =>
+    page.evaluate(
+      ([sx, sy]) => {
+        const dot = document.createElement('i')
+        dot.style.cssText = `position:absolute;width:0;height:0;left:${sx * 100}%;top:${sy * 100}%`
+        window.el.append(dot)
+        const r = dot.getBoundingClientRect()
+        dot.remove()
+        return [Math.round(r.x), Math.round(r.y)]
+      },
+      [x, y],
+    )
+  const near = (a: number[], b: number[]) => expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(2.5)
+
+  test('an element that was moved turns around its own centre, also with a rotate property', async ({ page }) => {
+    for (const css of ['', 'rotate:30deg', 'transform:rotate(30deg)', 'rotate:30deg;transform:translate(40px,20px)']) {
+      await page.evaluate((own) => {
+        window.el?.remove()
+        window.el = box(200, 200, own)
+        window.d = pointrix.draggable(window.el)
+        window.r = pointrix.rotatable(window.el)
+      }, css)
+      expect(Math.round(await page.evaluate(() => window.r.getAngle()))).toBe(css ? 30 : 0)
+      await page.evaluate(() => window.d.setPosition(100, 30))
+      const before = await at(page, 0.5, 0.5)
+      await page.evaluate(() => window.r.setAngle(75))
+      near(await at(page, 0.5, 0.5), before)
+      await page.evaluate(() => window.r.setAngle(-200))
+      near(await at(page, 0.5, 0.5), before)
+    }
+  })
+
+  for (const [name, parent] of [
+    ['plain', ''],
+    ['scaled and turned', 'transform:scale(.8) rotate(25deg)'],
+    ['mirrored', 'transform:scaleX(-1)'],
+  ])
+    test(`moves without moving the element, and is what it turns around: ${name}`, async ({ page }) => {
+      await page.evaluate((css) => {
+        const outer = box(150, 150, `width:400px;height:300px;background:none;${css}`)
+        window.el = box(120, 100, 'width:160px;height:100px', outer)
+        window.el.innerHTML =
+          '<b class="knob" style="position:absolute;left:70px;top:-40px;width:20px;height:20px"></b>' +
+          '<b class="pivot" style="position:absolute;width:20px;height:20px;margin:-10px"></b>'
+        pointrix.draggable(window.el).setPosition(30, 10)
+        window.r = pointrix.rotatable(window.el, {
+          handle: '.knob',
+          pivotHandle: '.pivot',
+          onRotateStart: () => window.log.push('turn'),
+          onPivotEnd: (e: any) => window.log.push([e.pivot.x, e.pivot.y]),
+        })
+        window.r.setAngle(35)
+      }, parent)
+      const corners = async () => [await at(page, 0, 0), await at(page, 1, 1)]
+      const before = await corners()
+      const [from, to] = [await at(page, 0.5, 0.5), await at(page, 1, 1)]
+      // Close to the corner is on it.
+      await press(page, from[0], from[1], [to[0] + 3, to[1] + 2])
+      await page.mouse.up()
+      expect(await log(page)).toEqual([[1, 1]])
+      for (const [i, c] of (await corners()).entries()) near(c, before[i])
+
+      const knob = (await page.locator('.knob').boundingBox())!
+      const grip = [knob.x + knob.width / 2, knob.y + knob.height / 2]
+      const pivot = await at(page, 1, 1)
+      await press(page, grip[0], grip[1], [2 * pivot[0] - grip[0], 2 * pivot[1] - grip[1]])
+      near(await at(page, 1, 1), pivot)
+      const other = await at(page, 0, 0)
+      near(other, [2 * pivot[0] - before[0][0], 2 * pivot[1] - before[0][1]])
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      for (const [i, c] of (await corners()).entries()) near(c, before[i])
+    })
+
+  test('stays put while resizing from it, at any angle, and lines up with guides', async ({ page }) => {
+    for (const angle of [0, 40]) {
+      await page.evaluate((a) => {
+        window.el?.remove()
+        window.el = box(200, 200, 'width:200px;height:100px')
+        window.el.innerHTML =
+          '<b class="grip" style="position:absolute;right:-10px;top:40px;width:20px;height:20px"></b>'
+        window.r = pointrix.rotatable(window.el, { handle: '.none' })
+        window.r.setAngle(a)
+        window.r.setPivot(0.25, 0.5)
+        window.other ??= box(460, 420, 'width:50px;height:50px')
+        window.z = pointrix.resizable(window.el, {
+          edges: { right: '.grip' },
+          fromPivot: true,
+          modifiers: [pointrix.guides({ targets: () => [window.other] })],
+        })
+      }, angle)
+      const pivot = await at(page, 0.25, 0.5)
+      const [right, middle] = [await at(page, 1, 0.5), await at(page, 0.5, 0.5)]
+      const by = [(right[0] - middle[0]) * 0.57, (right[1] - middle[1]) * 0.57]
+      await press(page, right[0], right[1], [right[0] + by[0], right[1] + by[1]])
+      await page.mouse.up()
+      near(await at(page, 0.25, 0.5), pivot)
+      // Level, it jumps the last pixels to the line at 460.
+      if (!angle) expect((await at(page, 1, 0.5))[0]).toBe(460)
+      else near(await at(page, 1, 0.5), [right[0] + by[0], right[1] + by[1]])
+    }
+  })
+
+  test('goes by arrows, says where it is, and a position is right after resizing', async ({ page }) => {
+    await page.evaluate(() => {
+      window.el = box(200, 200)
+      window.el.innerHTML = '<b class="pivot">p</b><b class="grip">g</b>'
+      window.d = pointrix.draggable(window.el)
+      window.d.setPosition(10, 0)
+      window.r = pointrix.rotatable(window.el, { handle: '.none', pivotHandle: '.pivot' })
+      pointrix.resizable(window.el, { edges: { left: '.grip' } })
+    })
+    await page.locator('.pivot').focus()
+    for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowUp']) await page.keyboard.press(key)
+    expect(await page.evaluate(() => window.r.getPivot())).toEqual({ x: 1, y: 0.45 })
+    await expect(page.locator('[aria-live]')).toHaveText('Pivot 100% across, 45% down')
+    await page.locator('.grip').focus()
+    await page.keyboard.press('ArrowLeft')
+    expect(await page.evaluate(() => window.d.getPosition().x)).toBe(0)
+  })
+})
+
+test('Shift keeps the proportions and Alt goes from the centre, as soon as they are pressed', async ({ page }) => {
+  await page.evaluate(() => {
+    window.el = box(200, 200, 'width:200px;height:100px')
+    pointrix.resizable(window.el, {
+      aspectRatio: (e: any) => e.shiftKey && 'preserve',
+      fromPivot: (e: any) => e.altKey || 'across',
+      modifiers: [pointrix.guides({ targets: () => [window.other] })],
+    })
+    window.other = box(503, 500, 'width:50px;height:50px')
+  })
+  const rect = () =>
+    page.evaluate(() => {
+      const r = window.el.getBoundingClientRect()
+      return [r.left, r.top, r.width, r.height].map(Math.round)
+    })
+  await press(page, 398, 250, [438, 250])
+  expect(await rect()).toEqual([200, 200, 240, 100])
+  // The pointer does not move from here on.
+  await page.keyboard.down('Shift')
+  await frames(page)
+  expect(await rect()).toEqual([200, 190, 240, 120])
+  await page.keyboard.down('Alt')
+  await frames(page)
+  expect(await rect()).toEqual([160, 180, 280, 140])
+  await page.keyboard.up('Alt')
+  await page.keyboard.up('Shift')
+  await frames(page)
+  expect(await rect()).toEqual([200, 200, 240, 100])
+  // Pulled on to a line, the other side goes along.
+  await page.keyboard.down('Shift')
+  await page.mouse.move(498, 250, { steps: 4 })
+  await frames(page)
+  expect(await rect()).toEqual([200, 174, 303, 152])
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
 })

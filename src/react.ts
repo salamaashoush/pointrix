@@ -50,6 +50,9 @@ export const useRotatable = /* @__PURE__ */ createHook(binders.rotatable)
 export const useSelectable = /* @__PURE__ */ createHook(binders.selectable)
 export const useViewport = /* @__PURE__ */ createHook(binders.viewport)
 export const useCanvasDrag = /* @__PURE__ */ createHook(binders.canvasDrag)
+export const useGroup = /* @__PURE__ */ createHook(binders.group)
+export const useVirtualSortable = /* @__PURE__ */ createHook(binders.virtualSortable)
+export const useNativeDrop = /* @__PURE__ */ createHook(binders.nativeDrop)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createHook(binders.interactable)
 
@@ -123,6 +126,12 @@ export type {
   View,
   CanvasDragOptions,
   CanvasDragEvent,
+  GroupOptions,
+  GroupEvent,
+  VirtualSortableOptions,
+  VirtualSortEvent,
+  NativeDropOptions,
+  NativeDrop,
 } from './index'
 
 export default {
@@ -136,6 +145,9 @@ export default {
   useSelectable,
   useViewport,
   useCanvasDrag,
+  useGroup,
+  useVirtualSortable,
+  useNativeDrop,
   useInteractable,
   useInstanceState,
   useStableOptions,

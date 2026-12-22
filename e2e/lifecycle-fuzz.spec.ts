@@ -9,6 +9,7 @@ declare const window: any
 const SEEDS = Number(process.env.FUZZ_SEEDS ?? 300)
 const FROM = Number(process.env.FUZZ_FROM ?? 1)
 const VERBOSE = Number(process.env.FUZZ_VERBOSE ?? 0)
+const PARTS = 3
 
 /** Counts listeners, timers and frames, and runs the clock by hand. */
 function instrument() {
@@ -251,7 +252,15 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
       onDoubleTap: on('tap', 'double'),
       onHold: chance(0.5) ? on('hold', 'hold') : undefined,
     }
-    const modifiers = chance(0.4) ? [pointrix.autoScroll()] : undefined
+    const shaping = [
+      () => pointrix.autoScroll(),
+      () => pointrix.spring(),
+      () => pointrix.stops({ x: [0, 100], y: [0, 100], onStop: () => say('stop') }),
+      () => pointrix.solid({ obstacles: () => [zoneEl], onHit: () => say('hit') }),
+      () => pointrix.along({ path: (t: number) => ({ x: t * 200, y: t * 90 }) }),
+      () => pointrix.when((e: any) => e.shiftKey, pointrix.straight()),
+    ]
+    const modifiers = chance(0.4) ? [pick(shaping)()] : undefined
     const preview = () => (chance(0.3) ? pointrix.overlay({ drop: null }) : undefined)
     t.i =
       kind === 'pointrix'
@@ -485,20 +494,22 @@ for (const [name, mode] of [
   ['from inside callbacks', { reenter: true, throws: false }],
   ['with callbacks that throw', { reenter: true, throws: true }],
 ] as const) {
-  test(`random sequences ${name} leave nothing behind`, async ({ page }) => {
-    test.setTimeout(80_000)
-    await page.addInitScript(instrument)
-    await page.goto('/e2e/blank.html')
-    await page.waitForFunction(() => window.ready)
-    await page.evaluate(() => window.virtualise())
-    const found: Record<string, number[]> = {}
-    if (VERBOSE) console.log((await page.evaluate(run, [VERBOSE, mode, 1])).join('\n'))
-    else {
-      for (let seed = FROM; seed < FROM + SEEDS; seed++) {
-        for (const m of await page.evaluate(run, [seed, mode, 0] as [number, Mode, number]))
-          (found[m] ??= []).push(seed)
+  // In parts, so that each has time enough on a slow machine.
+  for (let part = 0; part < PARTS; part++)
+    test(`random sequences ${name} leave nothing behind, part ${part + 1}`, async ({ page }) => {
+      test.setTimeout(80_000)
+      await page.addInitScript(instrument)
+      await page.goto('/e2e/blank.html')
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate(() => window.virtualise())
+      const found: Record<string, number[]> = {}
+      if (VERBOSE) console.log((await page.evaluate(run, [VERBOSE, mode, 1])).join('\n'))
+      else {
+        for (let seed = FROM + part; seed < FROM + SEEDS; seed += PARTS) {
+          for (const m of await page.evaluate(run, [seed, mode, 0] as [number, Mode, number]))
+            (found[m] ??= []).push(seed)
+        }
+        expect(Object.entries(found).map(([m, seeds]) => `${m} (${seeds.length}, first ${seeds[0]})`)).toEqual([])
       }
-      expect(Object.entries(found).map(([m, seeds]) => `${m} (${seeds.length}, first ${seeds[0]})`)).toEqual([])
-    }
-  })
+    })
 }

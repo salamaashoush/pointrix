@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard builder · pointrix</title>
+    <meta name="description" content="Widgets that move and grow on a grid, and push each other out of the way." />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/dashboard/" />
+    <meta property="og:title" content="Dashboard builder · pointrix" />
+    <meta
+      property="og:description"
+      content="Widgets that move and grow on a grid, and push each other out of the way."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/dashboard.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app dashboard">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Dashboard builder</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/dashboard.ts">Source</a>
+      </nav>
+    </header>
+    <main class="split">
+      <aside class="panel">
+        <h2>Widgets</h2>
+        <div id="kinds"></div>
+        <p>Drag one onto the board, or press it. Drag a widget to move it, and pull its corner to resize.</p>
+        <details>
+          <summary>Layout as data</summary>
+          <pre id="layout" tabindex="0"></pre>
+        </details>
+      </aside>
+      <div class="sheet-of-widgets">
+        <div id="tiles"><div id="landing" hidden></div></div>
+      </div>
+    </main>
+    <script type="module" src="/src/examples/dashboard.ts"></script>
+  </body>
+</html>

@@ -7,6 +7,8 @@ async function centre(of: Locator) {
 }
 async function carry(page: Page, what: Locator, to: Locator) {
   await what.scrollIntoViewIfNeeded()
+  // Cards still move a little as they come into view.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   const [x, y] = await centre(what)
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -18,60 +20,82 @@ async function carry(page: Page, what: Locator, to: Locator) {
   await page.mouse.up()
 }
 
-test('every shape goes in its hole, and only there', async ({ page }) => {
-  await page.goto('')
-  const piece = (n: string) => page.locator(`.piece.${n}`)
-  const hole = (n: string) => page.locator(`.hole.${n}`)
+test.describe('the workspace at the top', () => {
+  const spot = async (page: Page, selector: string) => centre(page.locator(`.workspace ${selector}`).first())
+  const order = (page: Page) => page.locator('.todo li:not(.pointrix-overlay)').allTextContents()
 
-  await carry(page, piece('circle'), hole('square'))
-  await expect(piece('circle')).toBeVisible()
-  await expect(hole('square')).not.toHaveClass(/full/)
-  await expect.poll(() => piece('circle').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41)).toBe(0)
-  await page.waitForTimeout(600)
+  test('a cursor shows what can be done, once', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await page.goto('')
+    await expect(page.locator('.says')).toHaveText('sortable(list)')
+    await expect(page.locator('.says')).toHaveText('resizable(photo)', { timeout: 8000 })
+    expect(await order(page)).toEqual(['Charge the lamp', 'Buy matches', 'Pack the tent', 'Fill the bottles'])
+    await expect(page.locator('.says')).toHaveText('guides({ targets })', { timeout: 8000 })
+    expect(await page.locator('.photo').evaluate((el: HTMLElement) => el.offsetWidth)).toBeGreaterThan(270)
+    await expect(page.locator('#lines .line').first()).toBeAttached({ timeout: 5000 })
+    await expect(page.locator('.cursor')).toHaveCount(0, { timeout: 8000 })
+    // Nothing of that was read out.
+    await expect(page.locator('[aria-live]:not(:empty)')).toHaveCount(0)
+    await expect(page.locator('.photo')).toHaveAttribute('tabindex', '0')
+  })
 
-  for (const n of ['circle', 'square', 'triangle', 'star', 'arch']) {
-    await carry(page, piece(n), hole(n))
-    await expect(hole(n)).toHaveClass(/full/)
-    await expect(piece(n)).toBeHidden()
-  }
-  await page.getByRole('button', { name: 'Tip it out' }).click()
-  await expect(page.locator('.piece:visible')).toHaveCount(5)
-  await expect(page.locator('.hole.full')).toHaveCount(0)
+  test('it stops for whoever comes, and everything works', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await page.goto('')
+    await expect(page.locator('.cursor')).toHaveCount(1)
+    await page.mouse.move(...(await spot(page, '.sun')))
+    await expect(page.locator('.cursor')).toHaveCount(0)
+    expect(await order(page)).toEqual(['Pack the tent', 'Charge the lamp', 'Buy matches', 'Fill the bottles'])
+
+    // Turned by the knob, it stays where it is.
+    const photo = page.locator('.photo')
+    const [x, y] = await centre(photo)
+    const [kx, ky] = await spot(page, '.handles .knob')
+    await page.mouse.move(kx, ky)
+    await page.mouse.down()
+    await page.mouse.move(x + 160, y, { steps: 10 })
+    await page.mouse.up()
+    const now = await centre(photo)
+    expect(Math.hypot(now[0] - x, now[1] - y)).toBeLessThan(1.5)
+
+    await carry(page, page.locator('.sticky'), page.locator('.todo li').nth(2))
+    await expect(page.locator('.todo li:not(.pointrix-overlay)')).toHaveCount(5)
+    expect(await order(page)).toContain('Call the campsite')
+    await expect(page.locator('.sticky:not(li)')).toHaveCount(0)
+  })
+
+  test('it works from the keyboard', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('')
+    await expect(page.locator('.cursor')).toHaveCount(0)
+    await page.locator('.todo li').first().focus()
+    for (const key of ['Space', 'ArrowDown', 'Space']) await page.keyboard.press(key)
+    expect((await order(page)).slice(0, 2)).toEqual(['Charge the lamp', 'Pack the tent'])
+    await page.locator('.handles .s.e').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    expect(await page.locator('.photo').evaluate((el: HTMLElement) => el.offsetWidth)).toBe(302)
+  })
 })
 
-test('a thrown shape falls into the hole it stops over', async ({ page }) => {
+test('a letter of the name can be pulled out, and goes back', async ({ page }) => {
   await page.goto('')
-  // Let go just before the hole, still moving, so that it slides in.
-  const circle = page.locator('.piece.circle')
-  const [x, y] = await centre(circle)
-  const [tx, ty] = await centre(page.locator('.hole.circle'))
-  const at = (share: number) => [x + (tx - x) * share, y + (ty - y) * share] as const
+  const letter = page.locator('.letters span').nth(1)
+  await letter.scrollIntoViewIfNeeded()
+  const [x, y] = await centre(letter)
   await page.mouse.move(x, y)
   await page.mouse.down()
-  for (let i = 1; i <= 40; i++) {
-    await page.mouse.move(...at(i * 0.0225))
-    await page.evaluate(() => new Promise(requestAnimationFrame))
-  }
-  await page.waitForTimeout(110)
+  await page.mouse.move(x + 40, y - 60, { steps: 6 })
+  await expect.poll(async () => Math.round((await centre(letter))[1] - y)).toBeLessThan(-40)
   await page.mouse.up()
-  await expect(page.locator('.hole.circle')).toHaveClass(/full/)
+  await expect.poll(async () => Math.round((await centre(letter))[1] - y)).toBe(0)
 })
 
-test('a shape can be put in with the keyboard', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
+test('the list beside the code says what it would save', async ({ page }) => {
   await page.goto('')
-  const star = page.getByRole('button', { name: 'Black star' })
-  const [x, y] = await centre(star)
-  const [tx, ty] = await centre(page.locator('.hole.star'))
-  await star.focus()
-  await page.keyboard.press('Space')
-  for (let i = 0; i < Math.round(Math.abs(tx - x) / 24); i++)
-    await page.keyboard.press(tx > x ? 'ArrowRight' : 'ArrowLeft')
-  for (let i = 0; i < Math.round(Math.abs(ty - y) / 24); i++)
-    await page.keyboard.press(ty > y ? 'ArrowDown' : 'ArrowUp')
-  await page.keyboard.press('Space')
-  await expect(page.locator('.hole.star')).toHaveClass(/full/)
-  await expect(page.locator('.piece:focus')).toHaveCount(1)
+  const list = page.locator('.tasks')
+  await list.getByText('Pack the tent').focus()
+  for (const key of ['Space', 'ArrowDown', 'Space']) await page.keyboard.press(key)
+  await expect(page.locator('.beside output')).toHaveText("save(['lamp', 'tent', 'matches', 'bottles', 'map'])")
 })
 
 test('the options change the code and the movement', async ({ page }) => {
@@ -107,6 +131,8 @@ test('cards move between lists, come in new, and go in the bin', async ({ page }
   await expect(list(2).locator('.card')).toHaveCount(3)
   await expect(list(2)).toContainText('Something new')
   await expect(board.locator('.new')).toHaveCount(1)
+  // Away from the edge of the screen, where a card that is held makes the page scroll.
+  await board.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await carry(page, list(2).getByText('Return the ladder'), board.locator('.bin'))
   await expect(list(2).locator('.card')).toHaveCount(2)
   await expect(page.locator('.pointrix-overlay')).toHaveCount(0)
@@ -134,6 +160,27 @@ test('the kite resizes from a handle, by hand and by key', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowRight')
   expect(await width()).toBe(before + 50)
   await expect(demo.locator('output')).toContainText(String(before + 50))
+})
+
+test('the kite turns around a pivot that can be moved, and resizes from it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('')
+  const demo = page.locator('[data-demo=resize]')
+  const says = demo.locator('output')
+  await expect(says).toHaveText('-18°, 170 × 190, pivot 50% 50%')
+  await carry(page, demo.locator('.pivot'), demo.locator('.grip.bottom.left'))
+  await expect(says).toHaveText('-18°, 170 × 190, pivot 0% 100%')
+  const pivot = await centre(demo.locator('.pivot'))
+  await carry(page, demo.locator('.turner'), demo.locator('.grip.right:not(.top, .bottom)'))
+  await expect(says).not.toContainText('-18°')
+  await demo.getByRole('radio', { name: 'The pivot' }).check({ force: true })
+  await demo.locator('.grip.top.right').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(says).toContainText('180 × 190')
+  const now = await centre(demo.locator('.pivot'))
+  expect(Math.hypot(now[0] - pivot[0], now[1] - pivot[1])).toBeLessThan(1.5)
+  await demo.locator('.pivot').dblclick()
+  await expect(says).toContainText('pivot 50% 50%')
 })
 
 test('the record grows with Ctrl and the wheel', async ({ page }) => {
@@ -178,4 +225,86 @@ test('tabs and search work from the keyboard', async ({ page }) => {
   await expect(page.locator('.search a').first()).toContainText('Grids and swapping')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/docs\/sortable\/#grids-and-swapping$/)
+})
+
+test.describe('building blocks', () => {
+  test.beforeEach(({ page }) => page.setViewportSize({ width: 1280, height: 900 }))
+
+  test('the bead goes along the line, and the marble around the walls', async ({ page }) => {
+    await page.goto('docs/recipes/')
+    const bead = page.locator('.bead')
+    await expect(bead).toHaveAttribute('aria-valuenow', '20')
+    await bead.scrollIntoViewIfNeeded()
+    const [x, y] = await centre(bead)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 600, y, { steps: 20 })
+    await page.mouse.up()
+    await expect(bead).toHaveAttribute('aria-valuenow', '100')
+
+    const maze = page.locator('.maze')
+    await maze.scrollIntoViewIfNeeded()
+    const r = (await maze.boundingBox())!
+    await page.mouse.move(...(await centre(maze.locator('.marble'))))
+    await page.mouse.down()
+    for (const [sx, sy] of [
+      [0.7, 0.1],
+      [0.7, 0.38],
+      [0.3, 0.38],
+      [0.3, 0.62],
+      [0.8, 0.62],
+      [0.9, 0.93],
+    ]) {
+      await page.mouse.move(r.x + r.width * sx, r.y + r.height * sy, { steps: 10 })
+      // Movement within one frame would count as a straight line through a wall.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    }
+    await expect(maze).toHaveClass(/won/)
+    await page.mouse.up()
+  })
+
+  test('the sheet, the dial and the panes work with keys', async ({ page }) => {
+    await page.goto('docs/recipes/')
+    const top = () => page.locator('.drawer').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42)
+    expect(await top()).toBe(150)
+    await page.locator('.drawer').focus()
+    for (const key of ['Space', 'ArrowUp', 'Space']) await page.keyboard.press(key)
+    await expect.poll(top).toBe(0)
+    const dial = page.locator('.dial-face')
+    await dial.focus()
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
+    await expect(dial).toHaveAttribute('aria-valuenow', '10')
+    await page.locator('.divider').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    expect(await page.locator('.pane').evaluate((el: HTMLElement) => el.offsetWidth)).toBe(250)
+  })
+
+  test('ten thousand rows sort, and pictures come in', async ({ page }) => {
+    await page.goto('docs/virtual/')
+    const song = (i: number) => page.locator(`.song[data-index="${i}"]:not(.pointrix-overlay)`)
+    await page.locator('.window-of-rows').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await carry(page, song(1), song(4))
+    await expect(page.locator('.window-of-rows + output')).toHaveText('From 2 to 5')
+    await expect(song(4)).toHaveText('Song 2')
+    await page.goto('docs/native/')
+    const picker = page.waitForEvent('filechooser')
+    await page.locator('.basket').click()
+    await (await picker).setFiles(['site/public/og.png'])
+    await expect(page.locator('.basket img')).toHaveCount(1)
+    await expect(page.locator('.basket b')).toHaveText('1 here')
+  })
+
+  test('the frame turns what is chosen', async ({ page }) => {
+    await page.goto('docs/group/')
+    const demo = page.locator('[data-demo=group]')
+    await demo.locator('.turner').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    const angle = (i: number) =>
+      demo
+        .locator('.tile')
+        .nth(i)
+        .evaluate((el: HTMLElement) => /rotate\((\S+)deg/.exec(el.style.transform)?.[1])
+    expect(await angle(1)).toBe('45')
+    expect(await angle(0)).toBeUndefined()
+  })
 })

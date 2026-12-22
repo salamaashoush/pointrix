@@ -1,5 +1,7 @@
 // Canonical type definitions for pointrix
 
+import type { InteractionEvent } from './nano'
+
 export interface Point {
   x: number
   y: number
@@ -43,12 +45,24 @@ export interface ModifierContext {
   edges?: ActiveEdges
   size?: { width: number; height: number }
   startSize?: { width: number; height: number }
+  /** While resizing, the place that stays where it is, as shares of the size. */
+  anchor?: Point
+  /** While resizing, the width divided by the height, if that is to stay. 0 if not. */
+  ratio?: number
+  /** While resizing something turned, how its own directions lie: `a` and `b` of its width, `c` and `d` of its height. */
+  turn?: { a: number; b: number; c: number; d: number }
+  /** Set by `straight`: the only axis it moves on, so snapping leaves the other one alone. */
+  only?: 'x' | 'y'
   /** Pointer position in the viewport. Null when keys drive the interaction. */
   pointer?: Point | null
   /** How many screen pixels one local pixel covers, when an ancestor is scaled. */
   scale?: Point
   /** Call after scrolling, so the element follows in the same frame. */
   onScroll?: () => void
+  /** Run all modifiers again in the next frame, though the pointer rests. Not there while resizing. */
+  again?: () => void
+  /** What is going on, such as which keys are down. */
+  event?: InteractionEvent
   /** In `onEnd`: the element goes back to where it started. */
   reverted?: boolean
 }
@@ -58,6 +72,8 @@ export interface Modifier {
   onStart?(context: ModifierContext): void
   /** Mutate context in place. Return value is ignored. */
   modify(context: ModifierContext): void
+  /** It is not run for now, by `when`. The place to take back what it shows. */
+  onSkip?(): void
   /** Mutate context in place at the end of an interaction. Return value is ignored. */
   onEnd?(context: ModifierContext): void
 }
@@ -76,6 +92,7 @@ export function prefersReducedMotion(): boolean {
 
 /** Run modifiers against `context`, which each mutates in place. Returns the same context. */
 export function applyModifiers(modifiers: Modifier[], context: ModifierContext): ModifierContext {
+  context.only = undefined
   for (const modifier of modifiers) modifier.modify(context)
   return context
 }

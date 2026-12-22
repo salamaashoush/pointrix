@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
-import { EXAMPLES, PAGES, docs } from './build/docs'
+import { EXAMPLES, PAGES, afterStyles, docs } from './build/docs'
 
 const at = (path: string) => resolve(import.meta.dirname, path)
 
@@ -8,7 +8,7 @@ export default defineConfig({
   root: import.meta.dirname,
   // Where GitHub Pages serves a project.
   base: '/pointrix/',
-  plugins: [docs()],
+  plugins: [docs(), afterStyles],
   resolve: { alias: { pointrix: at('../src/index.ts') } },
   build: {
     outDir: at('dist'),

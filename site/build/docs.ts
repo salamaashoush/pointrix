@@ -11,13 +11,13 @@ export const SITE = 'https://salamaashoush.github.io/pointrix/'
 const REPO = 'https://github.com/salamaashoush/pointrix'
 
 const SECTIONS: Array<[title: string, pages: string[]]> = [
-  ['Start', ['getting-started', 'frameworks', 'upgrading']],
-  ['Interactions', ['draggable', 'dropzone', 'sortable', 'resizable', 'rotatable', 'gesturable']],
-  ['Editors', ['selectable', 'viewport', 'canvas']],
+  ['Start', ['getting-started', 'recipes', 'frameworks', 'upgrading']],
+  ['Interactions', ['draggable', 'dropzone', 'sortable', 'virtual', 'native', 'resizable', 'rotatable', 'gesturable']],
+  ['Editors', ['selectable', 'group', 'viewport', 'canvas']],
   ['More', ['overlay', 'modifiers', 'instances', 'accessibility']],
   ['Background', ['performance', 'comparison']],
 ]
-export const EXAMPLES = ['design', 'form', 'canvas', 'webgl', 'planner']
+export const EXAMPLES = ['design', 'dashboard', 'timeline', 'crop', 'form', 'canvas', 'webgl', 'planner']
 export const PAGES = SECTIONS.flatMap(([, pages]) => pages)
 
 const highlighter = await createHighlighter({
@@ -35,6 +35,23 @@ const slug = (s: string) =>
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
     .trim()
     .replace(/\s/g, '-')
+
+/**
+ * Safari can run a module before the styles of the page are there, and whatever that measures stays wrong. An
+ * inline script waits for the style sheets above it in every browser, and so do the events after it.
+ */
+export const afterStyles: Plugin = {
+  name: 'after-styles',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (html) =>
+      html.replace(/\s*<script type="module" crossorigin src="([^"]+)"><\/script>([^]*?)<\/head>/, (_, src, rest) => {
+        const start = `const s=document.createElement('script');s.type='module';s.crossOrigin='';s.src='${src}';document.head.append(s)`
+        return `\n    <link rel="modulepreload" crossorigin href="${src}">${rest}  <script>addEventListener('DOMContentLoaded',()=>{${start}})</script>\n  </head>`
+      }),
+  },
+}
 
 interface Entry {
   page: string

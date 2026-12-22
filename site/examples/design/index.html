@@ -56,6 +56,26 @@
             <label>Width <input name="width" type="number" min="8" /></label>
             <label>Height <input name="height" type="number" min="8" /></label>
             <label>Angle <input name="angle" type="number" /></label>
+            <button
+              type="button"
+              id="lock"
+              aria-pressed="false"
+              title="Keep the ratio of width and height"
+              aria-label="Keep ratio"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path class="free" d="M9 7V5a3 3 0 0 1 6 0v2M9 17v2a3 3 0 0 0 6 0v-2" />
+                <path class="held" d="M9 9V5a3 3 0 0 1 6 0v4M9 15v4a3 3 0 0 0 6 0v-4M12 8v8" />
+              </svg>
+              Ratio
+            </button>
+            <button type="button" id="pivot" aria-pressed="false" title="Turn around a point you can move">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" />
+                <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+              </svg>
+              Pivot
+            </button>
           </div>
           <fieldset class="swatches">
             <legend>Colour</legend>
@@ -81,7 +101,8 @@
       <div id="lines" aria-hidden="true"></div>
       <p class="tips">
         Drag around shapes to choose several. Scroll to pan, pinch or hold Ctrl to zoom, hold Space to grab the view.
-        Shift turns in steps.
+        Shift keeps proportions and turns in steps. Alt resizes from the centre, or from the pivot. Ctrl or Cmd does not
+        snap.
       </p>
     </main>
     <script type="module" src="/src/examples/design.ts"></script>

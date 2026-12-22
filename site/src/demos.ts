@@ -17,6 +17,7 @@ import {
   sortable,
 } from 'pointrix'
 import type { DragOptions, Draggable, Modifier } from 'pointrix'
+import { BLOCKS } from './blocks'
 import { copyButton, paint } from './code'
 
 const html = (root: HTMLElement, source: string) => {
@@ -146,7 +147,7 @@ function board(root: HTMLElement): void {
         .join('')}
       <div class="tools">
         <div class="card new" aria-label="New card">New card</div>
-        <div class="bin" role="img" aria-label="Bin"><svg viewBox="0 0 64 72" aria-hidden="true"><g class="flap"><path d="M6 14h52v8H6z"/><path d="M24 6h16v8H24z"/></g><path d="M10 28h44l-4 40H14z"/></svg></div>
+        <div class="bin" role="img" aria-label="Bin"><svg viewBox="0 0 64 72" aria-hidden="true"><g class="flap"><rect x="6" y="14" width="52" height="7" rx="3.500"/><rect x="24" y="7" width="16" height="9" rx="3"/></g><path d="M11 27h42l-3.200 36a6 6 0 0 1-6 5.500H20.200a6 6 0 0 1-6-5.500z"/></svg></div>
       </div>
     </div>`,
   )
@@ -186,32 +187,49 @@ function board(root: HTMLElement): void {
 function resize(root: HTMLElement): void {
   const sides = ['top', 'right', 'bottom', 'left'] as const
   const grips = ['top left', 'top right', 'bottom right', 'bottom left', ...sides]
+  const name = `from-${ids++}`
   const $ = html(
     root,
     `<div class="turning"><div class="stage"><div class="sheet">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0 100 38 50 100 0 38z" fill="var(--yellow)"/><path d="M50 0 100 38H50z" fill="var(--red)"/><path d="M50 100 0 38h50z" fill="var(--pink)"/></svg>
       ${grips.map((g) => `<span class="grip ${g}" aria-label="${g[0].toUpperCase()}${g.slice(1)}"></span>`).join('')}
+      <span class="turner" aria-label="Turn"></span><span class="pivot" aria-label="Pivot"></span>
     </div></div>
-    <p class="dial"><label for="turn-${ids}">Turn</label><input id="turn-${ids}" type="range" min="-180" max="180" value="-18"><output></output></p></div>`,
+    <div class="dial"><fieldset><legend>When resizing, keep</legend><div class="choices">
+      <label><input type="radio" name="${name}" checked><span>The other side</span></label>
+      <label><input type="radio" name="${name}" value="pivot"><span>The pivot</span></label>
+      <label><input type="checkbox"><span>Proportions</span></label>
+    </div></fieldset><output></output></div></div>`,
   )
-  ids++
   const sheet = $('.sheet')
-  const turn = $<HTMLInputElement>('input')
+  const turn = rotatable(sheet, {
+    handle: '.turner',
+    pivotHandle: '.pivot',
+    snap: (e) => (e.shiftKey ? 15 : undefined),
+    onRotateMove: () => say(),
+    onRotateEnd: () => say(),
+    onPivotMove: () => say(),
+    onPivotEnd: () => say(),
+  })
   const say = () => {
-    $('output').textContent = `${turn.value}°, ${sheet.offsetWidth} × ${sheet.offsetHeight}`
+    const { x, y } = turn.getPivot()
+    $('output').textContent =
+      `${Math.round(turn.getAngle())}°, ${sheet.offsetWidth} × ${sheet.offsetHeight}, pivot ${Math.round(x * 100)}% ${Math.round(y * 100)}%`
   }
-  const rotate = () => {
-    sheet.style.rotate = `${turn.value}deg`
+  turn.setAngle(-18)
+  say()
+  $('.pivot').addEventListener('dblclick', () => {
+    turn.setPivot(0.5, 0.5)
     say()
-  }
-  turn.addEventListener('input', rotate)
-  rotate()
+  })
   resizable(sheet, {
     edges: { top: '.top', right: '.right', bottom: '.bottom', left: '.left' },
+    aspectRatio: (e) => (e.shiftKey || $<HTMLInputElement>('[type=checkbox]').checked) && 'preserve',
+    fromPivot: (e) => e.altKey || $<HTMLInputElement>('[value=pivot]').checked || 'across',
     minWidth: 70,
     minHeight: 70,
-    maxWidth: 360,
-    maxHeight: 340,
+    maxWidth: 300,
+    maxHeight: 280,
     onResizeMove: say,
     onResizeEnd: say,
   })
@@ -271,6 +289,21 @@ function gesture(root: HTMLElement): void {
   })
 }
 
+function tasks(root: HTMLElement): void {
+  const all = ['Pack the tent', 'Charge the lamp', 'Buy matches', 'Fill the bottles', 'Find the map']
+  const $ = html(
+    root,
+    `<ul class="tasks" aria-label="Tasks">${all.map((t) => `<li class="card" data-id="${t.split(' ').at(-1)}">${t}</li>`).join('')}</ul><output></output>`,
+  )
+  const save = (order: readonly unknown[]) => ($('output').textContent = `save(['${order.join("', '")}'])`)
+  sortable($('ul'), {
+    id: (el) => el.dataset.id!,
+    dragClass: 'lifted',
+    onSortEnd: ({ order }) => save(order!),
+  })
+  save(all.map((t) => t.split(' ').at(-1)))
+}
+
 function swipe(root: HTMLElement): void {
   const rows = ['Milk', 'Bread', 'Apples', 'Coffee']
   html(
@@ -298,12 +331,13 @@ function swipe(root: HTMLElement): void {
 function rotate(root: HTMLElement): void {
   const $ = html(
     root,
-    `<div class="stage short"><div class="cube middle"><span class="knob" aria-label="Turn"></span><b>Turn me</b></div></div>`,
+    `<div class="stage short"><div class="cube middle"><span class="knob" aria-label="Turn"></span><b>Turn me</b><span class="pivot" aria-label="Pivot"></span></div></div>`,
   )
   const cube = $('.cube')
   rotatable(cube, {
     handle: '.knob',
-    snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+    pivotHandle: '.pivot',
+    snap: (e) => (e.shiftKey ? 15 : undefined),
     onRotateMove: ({ angle }) => ($('b').textContent = `${Math.round(angle)}°`),
   })
   draggable(cube, { bounds: 'parent' })
@@ -374,10 +408,12 @@ const DEMOS: Record<string, (root: HTMLElement) => void> = {
   puzzle,
   gesture,
   swipe,
+  tasks,
   rotate,
   select,
   viewport: pan,
   canvas: circles,
+  ...BLOCKS,
 }
 
 export function mountDemos(): void {

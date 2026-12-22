@@ -19,22 +19,38 @@ The side opposite to the one you pull stays where it is, whatever limits, ratios
 
 It takes [the options every interaction has](getting-started.md#options-every-interaction-has), and these:
 
-| Option                   | Type                                              | Default    | Description                                                                                                                                     |
-| ------------------------ | ------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `edges`                  | `{top?, right?, bottom?, left?}`                  | all `true` | What can be dragged. `true` is the border itself. A selector or an element inside makes that the handle: `{ right: '.grip', bottom: '.grip' }`. |
-| `handleSize`             | `number`                                          | `10`       | Pixel width of the resize handle area                                                                                                           |
-| `keyboard`               | `boolean \| {step?, largeStep?, keys?}`           | `true`     | Arrows on a focused handle resize. Needs handles that are elements.                                                                             |
-| `aria`                   | `boolean`                                         | `true`     | Make those handles focusable and name their role                                                                                                |
-| `minWidth` / `minHeight` | `number`                                          | `50`       | Minimum dimensions                                                                                                                              |
-| `maxWidth` / `maxHeight` | `number`                                          | `Infinity` | Maximum dimensions                                                                                                                              |
-| `aspectRatio`            | `number \| 'preserve'`                            |            | Lock aspect ratio (number or preserve current)                                                                                                  |
-| `square`                 | `boolean`                                         | `false`    | Shorthand for `aspectRatio: 1`                                                                                                                  |
-| `invert`                 | `'none' \| 'negate' \| 'reposition'`              | `'none'`   | How to handle dragging past the opposite edge. `'reposition'` flips the element naturally.                                                      |
-| `grid`                   | `{width: number, height: number}`                 |            | Snap size to a grid                                                                                                                             |
-| `modifiers`              | `Modifier[]`                                      |            | Modifier chain                                                                                                                                  |
-| `cursorChecker`          | `(edge: string \| null) => string`                |            | Custom cursor per edge                                                                                                                          |
-| `momentum`               | `boolean \| {friction?, minSpeed?, minVelocity?}` | `false`    | Go on after a quick release. `onResizeSettle` follows when it rests.                                                                            |
-| `render`                 | `(rect, element) => void`                         |            | Show the size yourself. The element is then not touched.                                                                                        |
+| Option                   | Type                                              | Default    | Description                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edges`                  | `{top?, right?, bottom?, left?}`                  | all `true` | What can be dragged. `true` is the border itself. A selector or an element inside makes that the handle: `{ right: '.grip', bottom: '.grip' }`.                       |
+| `handleSize`             | `number`                                          | `10`       | Pixel width of the resize handle area                                                                                                                                 |
+| `keyboard`               | `boolean \| {step?, largeStep?, keys?}`           | `true`     | Arrows on a focused handle resize. Needs handles that are elements.                                                                                                   |
+| `aria`                   | `boolean`                                         | `true`     | Make those handles focusable and name their role                                                                                                                      |
+| `minWidth` / `minHeight` | `number`                                          | `50`       | Minimum dimensions                                                                                                                                                    |
+| `maxWidth` / `maxHeight` | `number`                                          | `Infinity` | Maximum dimensions                                                                                                                                                    |
+| `aspectRatio`            | `number \| 'preserve' \| (event) => ...`          |            | Width divided by height, or `'preserve'` for what it is at the start                                                                                                  |
+| `square`                 | `boolean`                                         | `false`    | Shorthand for `aspectRatio: 1`                                                                                                                                        |
+| `fromPivot`              | `boolean \| 'across' \| (event) => ...`           | `false`    | Keep the pivot in place and not the opposite side. It is the `transform-origin`, so normally the centre. `'across'` does so only in the direction that is not pulled. |
+| `invert`                 | `'none' \| 'negate' \| 'reposition'`              | `'none'`   | How to handle dragging past the opposite edge. `'reposition'` flips the element naturally.                                                                            |
+| `grid`                   | `{width: number, height: number}`                 |            | Snap size to a grid                                                                                                                                                   |
+| `modifiers`              | `Modifier[]`                                      |            | Modifier chain                                                                                                                                                        |
+| `cursorChecker`          | `(edge: string \| null) => string`                |            | Custom cursor per edge                                                                                                                                                |
+| `momentum`               | `boolean \| {friction?, minSpeed?, minVelocity?}` | `false`    | Go on after a quick release. `onResizeSettle` follows when it rests.                                                                                                  |
+| `render`                 | `(rect, element) => void`                         |            | Show the size yourself. The element is then not touched.                                                                                                              |
+
+## Like in a design tool
+
+Shift keeps the proportions, and Alt resizes from the centre:
+
+```ts
+resizable('#shape', {
+  aspectRatio: (e) => e.shiftKey && 'preserve',
+  fromPivot: (e) => e.altKey || 'across',
+})
+```
+
+Pressing or releasing a key counts at once, also while the pointer rests. With `'across'`, pulling the right side with Shift lets the height grow up and down evenly. Without it, the top stays.
+
+To lock one side only, leave the other out of `edges`, or give `minWidth` and `maxWidth` the same value. Modifiers such as `guides` and `snapSize` keep the ratio too.
 
 ## Handles
 

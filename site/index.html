@@ -15,166 +15,222 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/style.css" />
-    <link rel="stylesheet" href="/src/examples/examples.css" />
   </head>
   <body class="home">
     <a class="skip" href="#content">Skip to content</a>
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <nav aria-label="Site">
+        <a href="/docs/getting-started/">Docs</a>
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix">GitHub</a>
+      </nav>
+    </header>
     <main id="content">
-      <section class="hero" id="sorter">
-        <header class="bar">
-          <a class="mark" href="/">pointrix</a>
-          <nav aria-label="Site">
-            <a href="/docs/getting-started/">Docs</a>
-            <a href="/examples/">Examples</a>
-            <a href="https://github.com/salamaashoush/pointrix">GitHub</a>
-          </nav>
-        </header>
+      <section class="hero">
         <div class="pitch">
-          <h1>Pick things up on the web</h1>
+          <h1>Make anything movable</h1>
           <p>
-            pointrix drags, drops, resizes, sorts and pinches. With a mouse, a finger, a pen or a keyboard, and without
-            any dependencies.
+            Lists that sort, pictures that resize and turn, notes that drop where they belong. One small library for a
+            mouse, a finger, a pen and a keyboard.
           </p>
           <p class="actions">
             <button class="button" type="button" id="copy"><code>npm install pointrix</code><span>Copy</span></button>
-            <a href="/docs/getting-started/">Read the docs</a>
+            <a class="button quiet" href="/docs/getting-started/">Read the docs</a>
           </p>
           <!-- if unreleased -->
           <p class="small">This page runs 2.0, which is not on npm yet. npm still has %VERSION%.</p>
           <!-- end -->
         </div>
-        <div class="box" id="box"></div>
-        <p class="hint" id="hint">Put the shapes in the box, or throw them.</p>
-        <output class="readout" id="readout" aria-hidden="true"></output>
+        <div class="workspace" id="workspace"></div>
       </section>
 
       <section class="band">
-        <h2>Change how it moves</h2>
-        <p>Set the options, drag the block, and take the code with you.</p>
-        <div class="demo" data-demo="drag"></div>
-      </section>
-
-      <section class="band red">
-        <h2>Lists that know their neighbours</h2>
-        <p>
-          Move a card along the board, pull a new one in, or drop one in the bin. Cards change places and lists from the
-          keyboard too: Space picks up, arrows move, Escape puts back.
-        </p>
-        <div class="demo" data-demo="board"></div>
-      </section>
-
-      <section class="band cobalt">
-        <h2>Resize at any angle</h2>
-        <p>Turn the kite, then pull a corner. The one across from it stays where it is.</p>
-        <div class="demo" data-demo="resize"></div>
-      </section>
-
-      <section class="band pair">
-        <div>
-          <h2>Trade places</h2>
-          <p>Drop a tile on another one and they swap. With a keyboard it is Space and the arrows.</p>
-          <div class="demo" data-demo="puzzle"></div>
+        <div class="heading">
+          <h2>A few options go a long way</h2>
+          <p>Change them, throw the block around, and take the code with you.</p>
         </div>
-        <div>
-          <h2>Two fingers, too</h2>
-          <p>Pinch and turn the record. On a laptop, pinch the trackpad, or hold Ctrl and scroll.</p>
-          <div class="demo" data-demo="gesture"></div>
-        </div>
+        <div class="demo window" data-demo="drag"></div>
       </section>
 
-      <section class="band ink wide">
-        <h2>Build an editor with it</h2>
-        <p>
-          Turning, choosing with a box, alignment lines, pan and zoom, and dragging what is only drawn. All of it
-          together with dragging and resizing is 16.3 KB.
-        </p>
-        <ul class="cards">
-          <li>
-            <a href="/examples/design/"
-              ><img src="/examples/design.png" alt="" width="1200" height="750" loading="lazy" />
-              <h3>Design tool</h3></a
+      <section class="band">
+        <div class="heading">
+          <h2>All of it is live</h2>
+          <p>Nothing here is a video. Every one of these works by touch and from the keyboard as well.</p>
+        </div>
+        <div class="bento">
+          <article class="cell wide">
+            <div class="demo" data-demo="board"></div>
+            <a class="caption" href="/docs/sortable/"
+              ><h3>Lists that know their neighbours</h3>
+              <p>Move cards between lists, pull a new one in, or drop one in the bin.</p></a
             >
-          </li>
+          </article>
+          <article class="cell tall">
+            <div class="demo" data-demo="resize"></div>
+            <a class="caption" href="/docs/resizable/"
+              ><h3>Resize at any angle</h3>
+              <p>Pull a corner, turn it by the knob, and move the pivot it turns around.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="puzzle"></div>
+            <a class="caption" href="/docs/sortable/"
+              ><h3>Trade places</h3>
+              <p>Drop a tile on another and they swap.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="gesture"></div>
+            <a class="caption" href="/docs/gesturable/"
+              ><h3>Pinch and turn</h3>
+              <p>Two fingers, a trackpad, or Ctrl and the wheel.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="select"></div>
+            <a class="caption" href="/docs/selectable/"
+              ><h3>Choose and move together</h3>
+              <p>Draw a box around some, then drag one of them.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="curve"></div>
+            <a class="caption" href="/docs/recipes/"
+              ><h3>Along any line</h3>
+              <p>A curve, a ring, a road on a map.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="maze"></div>
+            <a class="caption" href="/docs/recipes/"
+              ><h3>Walls that hold</h3>
+              <p>However fast you pull, it never jumps through.</p></a
+            >
+          </article>
+          <article class="cell">
+            <div class="demo" data-demo="rows"></div>
+            <a class="caption" href="/docs/virtual/"
+              ><h3>Ten thousand rows</h3>
+              <p>Only a dozen are in the page. Sort them all.</p></a
+            >
+          </article>
+        </div>
+      </section>
+
+      <section class="band night">
+        <div class="heading">
+          <h2>Enough for a whole editor</h2>
+          <p>
+            Handles, box selection, alignment lines, pan and zoom. With dragging and resizing it comes to 18.9 KB, where
+            Moveable and Selecto take 93.8.
+          </p>
+        </div>
+        <a class="show" href="/examples/design/">
+          <img
+            src="/examples/design.png"
+            alt="A design tool with layers, a poster, and a shape that is being aligned"
+            width="1200"
+            height="750"
+            loading="lazy"
+          />
+          <span class="button">Open the design tool</span>
+        </a>
+        <ul class="cards">
           <li>
             <a href="/examples/form/"
               ><img src="/examples/form.png" alt="" width="1200" height="750" loading="lazy" />
-              <h3>Fields on a document</h3></a
+              <h3>Fields on a document</h3>
+              <p>Signature fields, dropped onto a contract</p></a
             >
           </li>
           <li>
             <a href="/examples/canvas/"
               ><img src="/examples/canvas.png" alt="" width="1200" height="750" loading="lazy" />
-              <h3>Node editor on a canvas</h3></a
+              <h3>Node editor</h3>
+              <p>One canvas, and no other element</p></a
             >
           </li>
           <li>
             <a href="/examples/webgl/"
               ><img src="/examples/webgl.png" alt="" width="1200" height="750" loading="lazy" />
-              <h3>Blocks in WebGL</h3></a
+              <h3>WebGL blocks</h3>
+              <p>Thrown over a board, along the floor</p></a
+            >
+          </li>
+          <li>
+            <a href="/examples/planner/"
+              ><img src="/examples/planner.png" alt="" width="1200" height="750" loading="lazy" />
+              <h3>Week planner</h3>
+              <p>Moved, stretched and drawn</p></a
             >
           </li>
         </ul>
-        <p><a href="/examples/">All examples, with their source</a></p>
       </section>
 
-      <section class="band yellow">
-        <h2>Little to run, little to ship</h2>
+      <section class="band">
+        <div class="heading">
+          <h2>Light on the page, light on the wire</h2>
+          <p>Main thread time per frame, and gzipped size. <a href="/docs/performance/">How this was measured</a></p>
+        </div>
         <div class="figures">
           <figure>
-            <figcaption>Sorting 1,000 items, main thread per frame</figcaption>
+            <p class="big">0.77<small>ms</small></p>
+            <figcaption>to sort 1,000 items</figcaption>
             <ul class="bars">
-              <li class="own" style="--n: 0.84; --max: 3.16"><span>pointrix</span><b>0.84 ms</b></li>
-              <li style="--n: 1.84; --max: 3.16"><span>SortableJS</span><b>1.84 ms</b></li>
-              <li style="--n: 3.16; --max: 3.16"><span>dnd-kit</span><b>3.16 ms</b></li>
+              <li class="own" style="--n: 0.77; --max: 3.16"><span>pointrix</span><b>0.77</b></li>
+              <li style="--n: 1.84; --max: 3.16"><span>SortableJS</span><b>1.84</b></li>
+              <li style="--n: 3.16; --max: 3.16"><span>dnd-kit</span><b>3.16</b></li>
             </ul>
           </figure>
           <figure>
-            <figcaption>Dragging one of 200 elements, main thread per frame</figcaption>
+            <p class="big">0.25<small>ms</small></p>
+            <figcaption>to align to 1,000 elements</figcaption>
             <ul class="bars">
-              <li class="own" style="--n: 0.19; --max: 0.42"><span>pointrix</span><b>0.19 ms</b></li>
-              <li style="--n: 0.35; --max: 0.42"><span>interact.js</span><b>0.35 ms</b></li>
-              <li style="--n: 0.42; --max: 0.42"><span>dnd-kit</span><b>0.42 ms</b></li>
+              <li class="own" style="--n: 0.25; --max: 13.7"><span>pointrix</span><b>0.25</b></li>
+              <li style="--n: 13.7; --max: 13.7"><span>Moveable</span><b>13.7</b></li>
             </ul>
           </figure>
           <figure>
-            <figcaption>What a sorting app ships, gzipped</figcaption>
+            <p class="big">13.2<small>KB</small></p>
+            <figcaption>for a list that sorts</figcaption>
             <ul class="bars">
-              <li style="--n: 12.4; --max: 35.4"><span>SortableJS</span><b>12.4 KB</b></li>
-              <li class="own" style="--n: 13; --max: 35.4"><span>pointrix</span><b>13.0 KB</b></li>
-              <li style="--n: 35.4; --max: 35.4"><span>dnd-kit</span><b>35.4 KB</b></li>
+              <li style="--n: 12.4; --max: 35.4"><span>SortableJS, without keyboard control</span><b>12.4</b></li>
+              <li class="own" style="--n: 13.2; --max: 35.4"><span>pointrix</span><b>13.2</b></li>
+              <li style="--n: 35.4; --max: 35.4"><span>dnd-kit</span><b>35.4</b></li>
             </ul>
           </figure>
         </div>
-        <p>
-          SortableJS is the smaller one, and has no keyboard control.
-          <a href="/docs/performance/">How this was measured</a>
-        </p>
       </section>
 
       <section class="band" id="frameworks">
-        <h2>At home in your framework</h2>
-        <div class="tabs">
-          <div role="tablist" aria-label="Frameworks">
-            <button role="tab" type="button" id="tab-js" aria-controls="panel-js" aria-selected="true">
-              No framework
-            </button>
-            <button role="tab" type="button" id="tab-react" aria-controls="panel-react">React</button>
-            <button role="tab" type="button" id="tab-vue" aria-controls="panel-vue">Vue</button>
-            <button role="tab" type="button" id="tab-svelte" aria-controls="panel-svelte">Svelte</button>
-            <button role="tab" type="button" id="tab-solid" aria-controls="panel-solid">Solid</button>
-            <button role="tab" type="button" id="tab-barq" aria-controls="panel-barq">barq</button>
-          </div>
-          <div role="tabpanel" id="panel-js" aria-labelledby="tab-js">
-            <pre data-code="ts">
+        <div class="heading">
+          <h2>At home in your framework</h2>
+          <p>One instance for each element, kept over every render. Your state stays yours.</p>
+        </div>
+        <div class="beside">
+          <div class="tabs">
+            <div role="tablist" aria-label="Frameworks">
+              <button role="tab" type="button" id="tab-js" aria-controls="panel-js" aria-selected="true">
+                No framework
+              </button>
+              <button role="tab" type="button" id="tab-react" aria-controls="panel-react">React</button>
+              <button role="tab" type="button" id="tab-vue" aria-controls="panel-vue">Vue</button>
+              <button role="tab" type="button" id="tab-svelte" aria-controls="panel-svelte">Svelte</button>
+              <button role="tab" type="button" id="tab-solid" aria-controls="panel-solid">Solid</button>
+              <button role="tab" type="button" id="tab-barq" aria-controls="panel-barq">barq</button>
+            </div>
+            <div role="tabpanel" id="panel-js" aria-labelledby="tab-js">
+              <pre data-code="ts">
 import { sortable } from 'pointrix/sortable'
 
 sortable('#tasks', {
   id: (el) =&gt; el.dataset.id,
   onSortEnd: ({ order }) =&gt; save(order),
 })</pre>
-          </div>
-          <div role="tabpanel" id="panel-react" aria-labelledby="tab-react" hidden>
-            <pre data-code="tsx">
+            </div>
+            <div role="tabpanel" id="panel-react" aria-labelledby="tab-react" hidden>
+              <pre data-code="tsx">
 import { useSortable } from 'pointrix/react'
 
 function Tasks() {
@@ -186,9 +242,9 @@ function Tasks() {
   })
   return &lt;ul ref={ref}&gt;{tasks.map((t) =&gt; &lt;li key={t} id={t}&gt;{t}&lt;/li&gt;)}&lt;/ul&gt;
 }</pre>
-          </div>
-          <div role="tabpanel" id="panel-vue" aria-labelledby="tab-vue" hidden>
-            <pre data-code="vue">
+            </div>
+            <div role="tabpanel" id="panel-vue" aria-labelledby="tab-vue" hidden>
+              <pre data-code="vue">
 &lt;script setup&gt;
 import { ref } from 'vue'
 import { vSortable } from 'pointrix/vue'
@@ -206,9 +262,9 @@ const options = {
     &lt;li v-for="t in tasks" :key="t" :id="t"&gt;{{ t }}&lt;/li&gt;
   &lt;/ul&gt;
 &lt;/template&gt;</pre>
-          </div>
-          <div role="tabpanel" id="panel-svelte" aria-labelledby="tab-svelte" hidden>
-            <pre data-code="svelte">
+            </div>
+            <div role="tabpanel" id="panel-svelte" aria-labelledby="tab-svelte" hidden>
+              <pre data-code="svelte">
 &lt;script&gt;
   import { sortable } from 'pointrix/svelte'
 
@@ -223,9 +279,9 @@ const options = {
 &lt;ul use:sortable={options}&gt;
   {#each tasks as t (t)}&lt;li id={t}&gt;{t}&lt;/li&gt;{/each}
 &lt;/ul&gt;</pre>
-          </div>
-          <div role="tabpanel" id="panel-solid" aria-labelledby="tab-solid" hidden>
-            <pre data-code="tsx">
+            </div>
+            <div role="tabpanel" id="panel-solid" aria-labelledby="tab-solid" hidden>
+              <pre data-code="tsx">
 import { createSortable } from 'pointrix/solid'
 
 function Tasks() {
@@ -237,9 +293,9 @@ function Tasks() {
   })
   return &lt;ul ref={list}&gt;&lt;For each={tasks()}&gt;{(t) =&gt; &lt;li id={t}&gt;{t}&lt;/li&gt;}&lt;/For&gt;&lt;/ul&gt;
 }</pre>
-          </div>
-          <div role="tabpanel" id="panel-barq" aria-labelledby="tab-barq" hidden>
-            <pre data-code="tsx">
+            </div>
+            <div role="tabpanel" id="panel-barq" aria-labelledby="tab-barq" hidden>
+              <pre data-code="tsx">
 import { createSortable } from 'pointrix/barq'
 
 function Tasks() {
@@ -251,18 +307,21 @@ function Tasks() {
   })
   return &lt;ul ref={list}&gt;&lt;For each={tasks()}&gt;{(t) =&gt; &lt;li id={t}&gt;{t}&lt;/li&gt;}&lt;/For&gt;&lt;/ul&gt;
 }</pre>
+            </div>
           </div>
+          <div class="demo window" data-demo="tasks"></div>
         </div>
       </section>
     </main>
 
-    <footer class="band ink">
-      <h2>Start with one element</h2>
-      <p class="actions">
-        <a class="button" href="/docs/getting-started/">Read the docs</a>
-        <a href="/docs/comparison/">Compare with other libraries</a>
-        <a href="https://github.com/salamaashoush/pointrix">Source on GitHub</a>
-      </p>
+    <footer class="end">
+      <nav aria-label="More">
+        <a href="/docs/getting-started/">Getting started</a>
+        <a href="/docs/comparison/">Compare</a>
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix">Source</a>
+      </nav>
+      <p class="letters" id="letters" aria-label="pointrix">pointrix</p>
       <p class="small">MIT licensed. Made by <a href="https://salamaashoush.com">Salama Ashoush</a>.</p>
     </footer>
     <script type="module" src="/src/home.ts"></script>

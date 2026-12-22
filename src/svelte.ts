@@ -32,6 +32,9 @@ export const rotatable = /* @__PURE__ */ action(binders.rotatable)
 export const selectable = /* @__PURE__ */ action(binders.selectable)
 export const viewport = /* @__PURE__ */ action(binders.viewport)
 export const canvasDrag = /* @__PURE__ */ action(binders.canvasDrag)
+export const group = /* @__PURE__ */ action(binders.group)
+export const virtualSortable = /* @__PURE__ */ action(binders.virtualSortable)
+export const nativeDrop = /* @__PURE__ */ action(binders.nativeDrop)
 export const interactable = /* @__PURE__ */ action(binders.interactable)
 
 export type {
@@ -57,4 +60,10 @@ export type {
   View,
   CanvasDragOptions,
   CanvasDragEvent,
+  GroupOptions,
+  GroupEvent,
+  VirtualSortableOptions,
+  VirtualSortEvent,
+  NativeDropOptions,
+  NativeDrop,
 } from './index'

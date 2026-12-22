@@ -23,12 +23,14 @@ export class Selectable extends Pointrix {
   _box: HTMLElement | undefined
   _rects: Array<[HTMLElement, DOMRect]> = []
   _clicks: AbortController
+  /** Pressed with Shift while it was chosen. */
+  _leaving: HTMLElement | undefined
 
   constructor(element: HTMLElement, options: SelectOptions) {
     super(element, {
       ...options,
       onTap: (e) => {
-        if (!e.originalEvent.shiftKey) this.select([])
+        if (!e.shiftKey) this.select([])
         this._select.onTap?.(e)
       },
     })
@@ -41,13 +43,19 @@ export class Selectable extends Pointrix {
         pointerdown: (e) => {
           const item = this._itemAt(e)
           if (!item || e.button || !this._enabled) return
-          if (e.shiftKey) this.toggle(item)
+          if (e.shiftKey) {
+            // One that is chosen may be about to be dragged, so it only goes with a click.
+            this._leaving = this._chosen.has(item) ? item : undefined
+            if (!this._leaving) this.toggle(item)
+          }
           // One of several that are chosen: they may be about to move together.
           else if (!this._chosen.has(item)) this.select([item])
         },
         // Does not come after a drag.
         click: (e) => {
           const item = this._itemAt(e)
+          if (item && e.shiftKey && item === this._leaving) this.toggle(item)
+          this._leaving = undefined
           if (item && !e.shiftKey && this._enabled && e.detail) this.select([item])
         },
       },
@@ -56,7 +64,9 @@ export class Selectable extends Pointrix {
   }
 
   _itemAt(e: Event): HTMLElement | null {
-    const item = (e.target as Element).closest<HTMLElement>(this._select.items)
+    const target = e.target as Element
+    const { items, ignoreFrom } = this._select
+    const item = ignoreFrom && target.closest(ignoreFrom) ? null : target.closest<HTMLElement>(items)
     return item && this._element.contains(item) ? item : null
   }
 
@@ -100,7 +110,7 @@ export class Selectable extends Pointrix {
           : r.left < right && r.right > left && r.top < bottom && r.bottom > top,
       )
       .map(([el]) => el)
-    this.select(e.originalEvent.shiftKey ? [...this._before, ...hit] : hit)
+    this.select(e.shiftKey ? [...this._before, ...hit] : hit)
   }
 
   _onEnd(_e: InteractionEvent, revert: boolean): void {

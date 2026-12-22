@@ -18,17 +18,22 @@ function computedTransform(el: HTMLElement): string {
   return `${m}`
 }
 
+/**
+ * What writePlacement wrote needs no rounding trip through a matrix, which cannot tell a
+ * translation from a perspective and which Firefox multiplies by CSS zoom.
+ */
+export function readWritten(el: HTMLElement, out: Placement): boolean {
+  const own = /^translate3d\((\S+)px, (\S+)px, 0(?:px)?\)(.*)/.exec(el.style.transform)
+  if (!own) return false
+  out.x = +own[1]
+  out.y = +own[2]
+  out.rest = own[3]
+  return true
+}
+
 /** Split the element's `transform` into its translation and everything else. */
 export function readPlacement(el: HTMLElement, out: Placement): Placement {
-  // What writePlacement wrote needs no rounding trip through a matrix, which cannot tell a
-  // translation from a perspective and which Firefox multiplies by CSS zoom.
-  const own = /^translate3d\((\S+)px, (\S+)px, 0(?:px)?\)(.*)/.exec(el.style.transform)
-  if (own && !el.getAnimations?.().length) {
-    out.x = +own[1]
-    out.y = +own[2]
-    out.rest = own[3]
-    return out
-  }
+  if (!el.getAnimations?.().length && readWritten(el, out)) return out
   const [, name, args] = /^(\w+)\((.+?)\)/.exec(computedTransform(el)) ?? []
   const n = args ? args.split(',').map(parseFloat) : []
   // Engines without layout echo an authored translate back instead of a matrix.
@@ -42,6 +47,31 @@ export function readPlacement(el: HTMLElement, out: Placement): Placement {
 
 export function writePlacement(el: HTMLElement, p: Placement): void {
   el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)${p.rest}`
+}
+
+/**
+ * Read the position and the angle of an element. `out.rest` is what follows the angle in `transform`.
+ * `outer` says that some of the angle comes from the `rotate` property, which has to go once this is written.
+ */
+export function readAngle(el: HTMLElement, out: Placement): { angle: number; outer: boolean } {
+  readPlacement(el, out)
+  const own = /^ rotate\((\S+)deg\)(.*)/.exec(out.rest)
+  let angle = 0
+  if (own) {
+    angle = +own[1]
+    out.rest = own[2]
+  } else if (out.rest && globalThis.DOMMatrix) {
+    const m = new DOMMatrix(out.rest)
+    const mirrored = m.a * m.d < m.b * m.c
+    angle = (Math.atan2(mirrored ? -m.c : m.b, mirrored ? m.d : m.a) * 180) / Math.PI
+    const rest = new DOMMatrix().rotate(-angle).multiply(m)
+    const { a, b, c, d } = rest
+    out.rest = [a - 1, b, c, d - 1].some((n) => Math.abs(n) > 1e-5) ? ` ${rest}` : ''
+  }
+  const { rotate, scale } = getComputedStyle(el)
+  const outer = /^\S+deg$/.test(rotate) && !/ /.test(scale) ? parseFloat(rotate) : 0
+  if (outer && globalThis.DOMMatrix) Object.assign(out, turned(new DOMMatrix(`rotate(${outer}deg)`), out.x, out.y))
+  return { angle: angle + outer, outer: !!outer }
 }
 
 /** The centre stays put when an element turns or scales, unlike its corners. */
@@ -68,16 +98,45 @@ export interface Turn {
   origin: Point
 }
 
+const SIDES = {
+  width: ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'],
+  height: ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'],
+} as const
+
+/** What padding and borders add to the `width` and `height` in the styles of an element. */
+export function extraOf(style: CSSStyleDeclaration): Point {
+  if (style.boxSizing === 'border-box') return { x: 0, y: 0 }
+  const sum = (side: 'width' | 'height') => SIDES[side].reduce((n, name) => n + (parseFloat(style[name]) || 0), 0)
+  return { x: sum('width'), y: sum('height') }
+}
+
+/** The size of the element in its own pixels, with their fractions, which `offsetWidth` rounds off. */
+export function sizeOf(el: HTMLElement, style = getComputedStyle(el)): Point {
+  const extra = extraOf(style)
+  // Inline elements and engines without layout have no computed size.
+  return {
+    x: parseFloat(style.width) + extra.x || el.offsetWidth || 0,
+    y: parseFloat(style.height) + extra.y || el.offsetHeight || 0,
+  }
+}
+
+/** `transform-origin`, as shares of the size. */
+export function originOf(el: HTMLElement): Point {
+  const [x, y] = (getComputedStyle(el).transformOrigin || '').split(' ').map(parseFloat)
+  const size = sizeOf(el)
+  const share = (at: number, of: number) => (Number.isFinite(at / of) ? at / of : 0.5)
+  return { x: share(x, size.x), y: share(y, size.y) }
+}
+
 export function turnOf(el: HTMLElement, rest: string): Turn | null {
   if (!globalThis.DOMMatrix) return null
-  const { rotate, scale, transformOrigin, width, height } = getComputedStyle(el)
+  const { rotate, scale } = getComputedStyle(el)
   const around = set(rotate, rotation) + set(scale, (v) => ` scale(${v.split(' ', 2)})`)
   if (!around && !rest) return null
-  const [x, y] = transformOrigin.split(' ').map(parseFloat)
   return {
     undo: new DOMMatrix(around).inverse(),
     rest: new DOMMatrix(rest),
-    origin: { x: x / (el.offsetWidth || parseFloat(width)), y: y / (el.offsetHeight || parseFloat(height)) },
+    origin: originOf(el),
   }
 }
 
