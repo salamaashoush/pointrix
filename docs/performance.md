@@ -19,11 +19,11 @@ All of these fit in a frame on a fast machine. The difference shows on slow phon
 
 ## In an editor
 
-| Script per frame, in ms        | pointrix | Moveable | Selecto |
+| Per frame, in ms               | pointrix | Moveable | Selecto |
 | ------------------------------ | -------: | -------: | ------: |
-| move 200 elements together     | **0.34** |     53.1 |         |
-| align to 1,000 elements        | **0.08** |     11.6 |         |
-| draw a box over 1,000 elements | **0.06** |          |    16.9 |
+| move 200 elements together     | **1.85** |     55.0 |         |
+| align to 1,000 elements        | **0.25** |     13.7 |         |
+| draw a box over 1,000 elements | **0.44** |          |    17.4 |
 
 Measured the same way, three runs each, with Moveable 0.53 and Selecto 1.26. Moveable also draws its own frame around every element it moves, which pointrix leaves to you, and that is part of its time.
 
