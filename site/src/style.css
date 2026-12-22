@@ -225,10 +225,6 @@ input {
   max-width: none;
   margin: 0 0 14px;
 }
-.pitch .small {
-  margin: 0;
-  font-size: 14px;
-}
 .workspace {
   position: relative;
   /* What is moved past its edge does not widen the page. */
@@ -1680,17 +1676,6 @@ figcaption {
   border-radius: 6px;
   padding: 0.14em 0.38em;
   background: light-dark(#0c0c0f0f, #ffffff1a);
-}
-.docs main .note code {
-  background: none;
-  padding: 0;
-}
-.note {
-  margin: 0 0 36px;
-  padding: 14px 20px;
-  border-radius: 18px;
-  background: light-dark(#ffe9b3, #3a2d0a);
-  font-size: 16px;
 }
 .table {
   overflow-x: auto;

@@ -6,8 +6,6 @@ Drag, drop, resize, rotate, sort and pinch for the web, with no dependencies.
 
 [![A photo with handles, a list and a note on a small workspace, beside the words: Make anything movable](site/public/og.png)](https://salamaashoush.github.io/pointrix/)
 
-> The `main` branch and the docs are at 2.0, which is not on npm yet. `npm install pointrix` still gives you 1.1.0.
-
 ```bash
 npm install pointrix
 ```
