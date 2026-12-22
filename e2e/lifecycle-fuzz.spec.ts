@@ -252,7 +252,15 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
       onDoubleTap: on('tap', 'double'),
       onHold: chance(0.5) ? on('hold', 'hold') : undefined,
     }
-    const modifiers = chance(0.4) ? [pointrix.autoScroll()] : undefined
+    const shaping = [
+      () => pointrix.autoScroll(),
+      () => pointrix.spring(),
+      () => pointrix.stops({ x: [0, 100], y: [0, 100], onStop: () => say('stop') }),
+      () => pointrix.solid({ obstacles: () => [zoneEl], onHit: () => say('hit') }),
+      () => pointrix.along({ path: (t: number) => ({ x: t * 200, y: t * 90 }) }),
+      () => pointrix.when((e: any) => e.shiftKey, pointrix.straight()),
+    ]
+    const modifiers = chance(0.4) ? [pick(shaping)()] : undefined
     const preview = () => (chance(0.3) ? pointrix.overlay({ drop: null }) : undefined)
     t.i =
       kind === 'pointrix'

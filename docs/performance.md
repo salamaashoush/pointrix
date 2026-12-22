@@ -27,6 +27,8 @@ All of these fit in a frame on a fast machine. The difference shows on slow phon
 
 Measured the same way, three runs each, with Moveable 0.53 and Selecto 1.26. Moveable also draws its own frame around every element it moves, which pointrix leaves to you, and that is part of its time.
 
+The newer blocks have nothing to compare with here. In ms of main thread per frame, in Chromium on the same kind of machine: resizing 200 elements as a [group](group.md) takes 0.92, sorting in a [list of 100,000 rows](virtual.md) 0.32, and dragging among 1,000 [walls](recipes.md#walls) 0.28.
+
 ## Setup
 
 Making 1,000 items sortable takes 4.5 ms. SortableJS takes 0.3 ms and dnd-kit 11 ms. Most of it goes into the attributes that make each item work with a keyboard and a screen reader, which SortableJS does not have.
