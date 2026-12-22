@@ -12,6 +12,7 @@ import {
   viewport,
 } from 'pointrix'
 import type { Draggable, Resizable, Rotatable } from 'pointrix'
+import { drawGuides } from './lines'
 
 interface Shape {
   id: number
@@ -36,7 +37,6 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.qu
 const stage = $('#stage')
 const board = $('#board')
 const layers = $('#layers')
-const lines = $('#lines')
 const fields = $<HTMLFormElement>('#fields')
 const NAMES = { box: 'Rectangle', oval: 'Ellipse', text: 'Text' }
 
@@ -59,21 +59,13 @@ const view = viewport(stage, {
 const selection = selectable(stage, { items: '.shape', boxClass: 'marquee', onSelect: showSelection })
 const chosen = () => selection.selected.map((el) => live.find((l) => l.el === el)!)
 
-/** Everything that takes a shape somewhere shares the same lines to align to. */
+/** Moving and resizing align to the same shapes: all that stay where they are. */
 const align = () =>
   guides({
     targets: () => live.filter((l) => !l.el.classList.contains('selected')).map((l) => l.el),
-    onChange: (found) =>
-      lines.replaceChildren(
-        ...found.map(({ axis, at, from, to }) => {
-          const line = document.createElement('i')
-          line.style.cssText =
-            axis === 'x'
-              ? `left:${at}px;top:${from}px;height:${to - from}px;width:1px`
-              : `top:${at}px;left:${from}px;width:${to - from}px;height:1px`
-          return line
-        }),
-      ),
+    along: () => selection.selected,
+    gaps: true,
+    onChange: drawGuides($('#lines')),
   })
 
 function add(shape: Shape): Live {
@@ -138,7 +130,9 @@ function paint({ shape, el, drag, size, turn }: Live): void {
   size.setSize(shape.width, shape.height)
   turn.setAngle(shape.angle)
   el.style.setProperty('--color', shape.color)
-  if (shape.kind === 'text') el.querySelector('p')!.textContent = shape.text ?? ''
+  if (shape.kind !== 'text') return
+  el.querySelector('p')!.textContent = shape.text ?? ''
+  el.ariaLabel = shape.text || NAMES.text
 }
 
 function remove(item: Live): void {

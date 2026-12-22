@@ -137,7 +137,7 @@ export class Resizable extends Pointrix {
       else if (typeof edge === 'object') found.add(edge)
     }
     this._handles = [...found]
-    for (const el of found) setHandleAttrs(el)
+    for (const el of found) setHandleAttrs(el, this._element)
   }
 
   _keyDown(e: KeyboardEvent): void {

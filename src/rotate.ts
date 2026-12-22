@@ -62,7 +62,7 @@ export class Rotatable extends Pointrix {
     const { handle, aria } = this._rotate
     this._handle =
       aria === false ? null : typeof handle === 'string' ? this._element.querySelector(handle) : (handle ?? null)
-    if (this._handle) setHandleAttrs(this._handle)
+    if (this._handle) setHandleAttrs(this._handle, this._element)
   }
 
   _wants(e: PointerEvent): boolean {

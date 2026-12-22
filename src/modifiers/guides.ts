@@ -9,9 +9,14 @@ const HIGH = [1]
 /** A line that the element is aligned to, in pixels of the window. */
 export interface Guide {
   axis: 'x' | 'y'
-  /** Where it is on that axis. */
+  /**
+   * `'line'` runs across the axis, through edges or centres. `'gap'` lies along
+   * it, and measures one of several gaps that are equal.
+   */
+  kind: 'line' | 'gap'
+  /** For a line, where it is on the axis. For a gap, where it is on the other one. */
   at: number
-  /** How far it reaches on the other axis: over the element and what it is aligned to. */
+  /** Where it begins and ends: on the other axis for a line, on this one for a gap. */
   from: number
   to: number
 }
@@ -19,6 +24,10 @@ export interface Guide {
 export interface GuidesOptions {
   /** What to align to. Asked at every start, so it can leave out what moves along. */
   targets: () => Iterable<Element>
+  /** What moves along, as with `together`. The box around all of it aligns, and not the element alone. */
+  along?: () => Iterable<Element>
+  /** Also stop where the gaps to the neighbours are equal, while dragging (default false). */
+  gaps?: boolean
   /** How near, in pixels of the screen (default 6). */
   range?: number
   /** The lines to draw. Empty when there are none, and at the end. */
@@ -51,13 +60,83 @@ function toNearest(lines: Line[], place: number): number {
   return next < -last ? next : last
 }
 
+/** The box around an element and what moves with it. */
+function around(element: Element, others: Iterable<Element>): DOMRect {
+  let { left, top, right, bottom } = element.getBoundingClientRect()
+  for (const el of others) {
+    const r = el.getBoundingClientRect()
+    left = Math.min(left, r.left)
+    top = Math.min(top, r.top)
+    right = Math.max(right, r.right)
+    bottom = Math.max(bottom, r.bottom)
+  }
+  return new DOMRect(left, top, right - left, bottom - top)
+}
+
+type Span = [from: number, to: number]
+
+/** The two nearest on each side, among those that are level with the box. The nearest comes first. */
+function neighbours(boxes: DOMRect[], across: boolean, at: number, length: number, side: number, depth: number) {
+  const before: Span[] = []
+  const behind: Span[] = []
+  const middle = at + length / 2
+  for (const b of boxes) {
+    const [from, to, low, high] = across ? [b.left, b.right, b.top, b.bottom] : [b.top, b.bottom, b.left, b.right]
+    if (high <= side || low >= side + depth) continue
+    if ((from + to) / 2 < middle) before.push([from, to])
+    else behind.push([from, to])
+  }
+  before.sort((a, b) => b[1] - a[1])
+  behind.sort((a, b) => a[0] - b[0])
+  return [before, behind] as const
+}
+
+/** How far it is to a place where the gaps are equal, or Infinity. */
+function toEven(
+  boxes: DOMRect[],
+  across: boolean,
+  at: number,
+  length: number,
+  side: number,
+  depth: number,
+  range: number,
+): number {
+  const [[a, a2], [b, b2]] = neighbours(boxes, across, at, length, side, depth)
+  const places = [
+    // In the middle between two, or going on after two, or before two.
+    a && b ? (a[1] + b[0] - length) / 2 : NaN,
+    a && a2 && a[0] > a2[1] ? a[1] + a[0] - a2[1] : NaN,
+    b && b2 && b2[0] > b[1] ? b[0] - (b2[0] - b[1]) - length : NaN,
+  ]
+  let best = Infinity
+  for (const p of places) if (Math.abs(p - at) <= range && Math.abs(p - at) < Math.abs(best)) best = p - at
+  return best
+}
+
+/** The gaps beside the box that are equal now, if there are at least two. */
+function evenGaps(boxes: DOMRect[], axis: 'x' | 'y', at: number, length: number, side: number, depth: number): Guide[] {
+  const [[a, a2], [b, b2]] = neighbours(boxes, axis === 'x', at, length, side, depth)
+  const near: Array<Span | false | undefined> = [a && [a[1], at], b && [at + length, b[0]]]
+  const far: Array<Span | false | undefined> = [a && a2 && [a2[1], a[0]], b && b2 && [b[1], b2[0]]]
+  const size = (s: Span | false | undefined) => (s && s[1] > s[0] ? s[1] - s[0] : NaN)
+  const found = new Set<Span>()
+  const compare = (p: Span | false | undefined, q: Span | false | undefined) => {
+    if (p && q && Math.abs(size(p) - size(q)) < 0.6) found.add(p).add(q)
+  }
+  compare(near[0], near[1])
+  compare(near[0], far[0])
+  compare(near[1], far[1])
+  return Array.from(found, ([from, to]) => ({ axis, kind: 'gap', at: side + depth / 2, from, to }))
+}
+
 /**
  * Align edges and centres with those of other elements, while dragging or
  * resizing. Turned elements align by the box around them when they are
  * dragged, and not at all when they are resized.
  */
-export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifier {
+export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOptions): Modifier {
   const lines: Record<'x' | 'y', Line[]> = { x: [], y: [] }
+  let boxes: DOMRect[] = []
   let start: DOMRect | undefined
   let scrolled: Point = { x: 0, y: 0 }
   let shown = false
@@ -76,19 +155,21 @@ export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifie
       for (let i = after(lines[axis], place - 0.5); lines[axis][i]?.at <= place + 0.5; i++) near.push(lines[axis][i])
       if (!near.length) return []
       const ends = near.flatMap(({ box }) => (axis === 'x' ? [box.top, box.bottom] : [box.left, box.right]))
-      return [{ axis, at: near[0].at, from: Math.min(from, ...ends), to: Math.max(to, ...ends) }]
+      return [{ axis, kind: 'line', at: near[0].at, from: Math.min(from, ...ends), to: Math.max(to, ...ends) }]
     })
 
   return {
     name: 'guides',
     onStart({ element }) {
-      start = element.getBoundingClientRect()
+      start = around(element, along?.() ?? [])
       scrolled = scrolledBy(element)
       lines.x = []
       lines.y = []
+      boxes = []
       for (const el of targets()) {
         if (el === element || element.contains(el)) continue
         const box = el.getBoundingClientRect()
+        if (gaps) boxes.push(box)
         lines.x.push({ at: box.left, box }, { at: box.left + box.width / 2, box }, { at: box.right, box })
         lines.y.push({ at: box.top, box }, { at: box.top + box.height / 2, box }, { at: box.bottom, box })
       }
@@ -122,6 +203,9 @@ export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifie
           const to = toNearest(lines[axis], at + length * share)
           if (Math.abs(to) < Math.abs(by)) by = to
         }
+        if (gaps && !edges && Math.abs(by) > range) {
+          by = toEven(boxes, across, at, length, across ? top : left, across ? height : width, range)
+        }
         if (Math.abs(by) > range) continue
         const local = by / (across ? sx : sy)
         if (!high) position[axis] += local
@@ -141,6 +225,9 @@ export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifie
       const found = [
         ...collect('x', left, width, top, top + height, onX),
         ...collect('y', top, height, left, left + width, onY),
+        ...(gaps && !edges
+          ? [...evenGaps(boxes, 'x', left, width, top, height), ...evenGaps(boxes, 'y', top, height, left, width)]
+          : []),
       ]
       if (found.length) {
         // Back to where all of it is on screen now.
@@ -148,8 +235,9 @@ export function guides({ targets, range = 6, onChange }: GuidesOptions): Modifie
         const x = (scrolled.x - now.x) * sx
         const y = (scrolled.y - now.y) * sy
         for (const g of found) {
-          const [along, over] = g.axis === 'x' ? [x, y] : [y, x]
-          g.at += along
+          // A gap lies the other way round than a line.
+          const [on, over] = (g.axis === 'x') === (g.kind === 'line') ? [x, y] : [y, x]
+          g.at += on
           g.from += over
           g.to += over
         }

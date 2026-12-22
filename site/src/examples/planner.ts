@@ -8,6 +8,9 @@ interface Entry {
   length: number
   title: string
   color: string
+  /** Which of how many places beside each other, where some are at the same time. */
+  lane?: number
+  lanes?: number
 }
 
 const FIRST = 8
@@ -32,12 +35,13 @@ function add(entry: Entry): HTMLElement {
     const { day, from, length, title } = entry
     el.querySelector('b')!.textContent = title
     el.querySelector('span')!.textContent = `${time(from)} to ${time(from + length)}`
-    el.ariaLabel = `${title}, ${DAYS[day]}, ${time(from)} to ${time(from + length)}`
-    say.textContent = el.ariaLabel
+    el.ariaLabel = `${title} ${time(from)} to ${time(from + length)}, ${DAYS[day]}`
   }
   const paint = () => {
-    drag.setPosition(entry.day * wide(), entry.from * ROW)
-    size.setSize(wide() - 8, entry.length * ROW - 3)
+    const { lane = 0, lanes = 1 } = entry
+    const width = (wide() - 8) / lanes
+    drag.setPosition(entry.day * wide() + lane * width, entry.from * ROW)
+    size.setSize(width - (lanes > 1 ? 2 : 0), entry.length * ROW - 3)
     show()
   }
   /** From pixels to days and quarters. The library has the pixels, and this has the meaning. */
@@ -51,7 +55,7 @@ function add(entry: Entry): HTMLElement {
     bounds: 'parent',
     keyboard: { step: ROW },
     dragClass: 'held',
-    // A column wide is not known before, and changes with the window.
+    // How wide a day is depends on the window, so it is asked each time.
     modifiers: [
       {
         name: 'week',
@@ -62,27 +66,57 @@ function add(entry: Entry): HTMLElement {
       },
     ],
     onDragMove: ({ x, y }) => read(y, size.getSize().height, x),
-    onDragEnd: paint,
+    onDragEnd: arrange,
   })
   const size = resizable(el, {
     edges: { top: '.top', bottom: '.bottom' },
     minHeight: ROW - 3,
     onResizeMove: ({ height }) => read(drag.getPosition().y, height),
-    onResizeEnd: paint,
+    onResizeEnd: arrange,
   })
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Delete' && e.key !== 'Backspace') return
     drag.destroy()
     size.destroy()
     el.remove()
-    entries.splice(entries.indexOf(paint), 1)
+    planned.splice(planned.indexOf(it), 1)
+    arrange()
     say.textContent = `${entry.title} is gone`
   })
-  entries.push(paint)
-  paint()
+  const it = { entry, paint }
+  planned.push(it)
+  arrange()
+  say.textContent = el.ariaLabel ?? ''
   return el
 }
-const entries: Array<() => void> = []
+
+/** All that is planned, and what shows it. */
+const planned: Array<{ entry: Entry; paint: () => void }> = []
+
+/** Those at the same time share the width of their day. */
+function arrange(): void {
+  const all = planned.map((it) => it.entry).sort((a, b) => a.day - b.day || a.from - b.from || b.length - a.length)
+  let together: Entry[] = []
+  let until = 0
+  const close = () => {
+    const lanes = Math.max(0, ...together.map((e) => e.lane! + 1))
+    for (const e of together) e.lanes = lanes
+    together = []
+  }
+  for (const entry of all) {
+    if (entry.day !== together[0]?.day || entry.from >= until) {
+      close()
+      until = 0
+    }
+    const taken = new Set(together.filter((e) => e.from + e.length > entry.from).map((e) => e.lane))
+    entry.lane = 0
+    while (taken.has(entry.lane)) entry.lane++
+    together.push(entry)
+    until = Math.max(until, entry.from + entry.length)
+  }
+  close()
+  for (const { paint } of planned) paint()
+}
 
 // The lowest layer of the library is enough to draw a new one.
 let made: { el: HTMLElement; day: number; at: number; from: number; length: number } | undefined
@@ -118,12 +152,12 @@ pointrix(week, {
     const { el, day, from, length } = made
     made = undefined
     el.remove()
-    if (!cancelled) add({ day, from, length, title: 'Something new', color: COLORS[entries.length % 4] }).focus()
+    if (!cancelled) add({ day, from, length, title: 'Something new', color: COLORS[planned.length % 4] }).focus()
   },
 })
 
 new ResizeObserver(() => {
-  for (const paint of entries) paint()
+  for (const { paint } of planned) paint()
 }).observe(week)
 
 const start: Array<[day: number, from: number, length: number, title: string, color: string]> = [

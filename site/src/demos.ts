@@ -5,7 +5,12 @@ import {
   gesturable,
   lists,
   overlay,
+  canvasDrag,
   resizable,
+  rotatable,
+  selectable,
+  together,
+  viewport,
   restrict,
   snapGrid,
   snapTargets,
@@ -290,7 +295,90 @@ function swipe(root: HTMLElement): void {
   }
 }
 
-const DEMOS: Record<string, (root: HTMLElement) => void> = { drag, board, resize, puzzle, gesture, swipe }
+function rotate(root: HTMLElement): void {
+  const $ = html(
+    root,
+    `<div class="stage short"><div class="cube middle"><span class="knob" aria-label="Turn"></span><b>Turn me</b></div></div>`,
+  )
+  const cube = $('.cube')
+  rotatable(cube, {
+    handle: '.knob',
+    snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+    onRotateMove: ({ angle }) => ($('b').textContent = `${Math.round(angle)}°`),
+  })
+  draggable(cube, { bounds: 'parent' })
+}
+
+function select(root: HTMLElement): void {
+  const shades = ['red', 'cobalt', 'sky', 'pink', 'yellow']
+  html(
+    root,
+    `<div class="stage short">${shades.map((c, i) => `<div class="tile" aria-label="Tile ${i + 1}" style="left:${8 + i * 18}%;top:${i % 2 ? 52 : 20}%;background:var(--${c})"></div>`).join('')}</div>`,
+  )
+  const selection = selectable(root.querySelector<HTMLElement>('.stage')!, { items: '.tile' })
+  const drags = new Map<HTMLElement, Draggable>()
+  for (const el of root.querySelectorAll<HTMLElement>('.tile')) {
+    const others = () => selection.selected.filter((o) => o !== el).map((o) => drags.get(o)!)
+    drags.set(el, draggable(el, { modifiers: [together(others)] }))
+  }
+}
+
+function pan(root: HTMLElement): void {
+  html(
+    root,
+    `<div class="stage short view"><div class="board-in-view">${['Pan', 'Zoom', 'Drag me'].map((t, i) => `<div class="cube" style="left:${60 + i * 190}px;top:${80 + (i % 2) * 70}px">${t}</div>`).join('')}</div></div>`,
+  )
+  const stage = root.querySelector<HTMLElement>('.stage')!
+  viewport(stage, { content: '.board-in-view', pan: 'drag', min: 0.4, max: 3 })
+  draggable(stage.querySelector<HTMLElement>('.cube:last-child')!)
+}
+
+function circles(root: HTMLElement): void {
+  html(root, `<canvas class="stage short" aria-label="Circles"></canvas>`)
+  const canvas = root.querySelector('canvas')!
+  const context = canvas.getContext('2d')!
+  const all = ['#ff4b2b', '#2340ff', '#ffcb1f', '#7cc7ff', '#ffb3cf'].map((color, i) => ({
+    color,
+    x: 90 + i * 110,
+    y: 110 + (i % 2) * 90,
+    radius: 34 + (i % 3) * 9,
+  }))
+  const draw = () => {
+    canvas.width = canvas.clientWidth * devicePixelRatio
+    canvas.height = canvas.clientHeight * devicePixelRatio
+    context.scale(devicePixelRatio, devicePixelRatio)
+    for (const c of all) {
+      context.beginPath()
+      context.arc(c.x, c.y, c.radius, 0, 7)
+      context.fillStyle = c.color
+      context.fill()
+    }
+  }
+  canvasDrag(canvas, {
+    momentum: true,
+    touchAction: 'pan-y',
+    pick: ({ x, y }) => [...all].reverse().find((c) => Math.hypot(c.x - x, c.y - y) < c.radius),
+    render: ({ x, y }, c) => {
+      c.x = Math.max(c.radius, Math.min(canvas.clientWidth - c.radius, x))
+      c.y = Math.max(c.radius, Math.min(canvas.clientHeight - c.radius, y))
+      draw()
+    },
+  })
+  new ResizeObserver(draw).observe(canvas)
+}
+
+const DEMOS: Record<string, (root: HTMLElement) => void> = {
+  drag,
+  board,
+  resize,
+  puzzle,
+  gesture,
+  swipe,
+  rotate,
+  select,
+  viewport: pan,
+  canvas: circles,
+}
 
 export function mountDemos(): void {
   for (const root of document.querySelectorAll<HTMLElement>('[data-demo]')) DEMOS[root.dataset.demo!](root)

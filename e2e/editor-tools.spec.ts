@@ -45,6 +45,24 @@ test.describe('rotatable', () => {
     expect(await angle(page)).toBe(450)
   })
 
+  test('a draggable with handles is a group, so they can be reached inside', async ({ page }) => {
+    const roles = await page.evaluate(() => {
+      const make = () => {
+        const el = box(0, 0)
+        el.innerHTML = '<b class="knob">k</b>'
+        return el
+      }
+      const [plain, first, last] = [box(0, 0), make(), make()]
+      pointrix.draggable(plain)
+      pointrix.draggable(first)
+      pointrix.rotatable(first, { handle: '.knob' })
+      pointrix.resizable(last, { edges: { right: '.knob' } })
+      pointrix.draggable(last)
+      return [plain, first, last].map((el) => el.getAttribute('role'))
+    })
+    expect(roles).toEqual(['button', 'group', 'group'])
+  })
+
   test('snaps, goes the right way in a mirror, and back on Escape', async ({ page }) => {
     await page.evaluate(() => {
       const parent = box(0, 0, 'width:400px;height:400px;transform:scaleX(-1)')
@@ -158,9 +176,50 @@ test.describe('guides', () => {
     // On screen the other one spans 200 to 300, so its middle is at 250.
     await press(page, 25, 25, [252, 80])
     expect(await page.evaluate(() => window.d.getPosition())).toEqual({ x: 450, y: 110 })
-    expect(await log(page)).toEqual([{ axis: 'x', at: 250, from: 55, to: 200 }])
+    expect(await log(page)).toEqual([{ axis: 'x', kind: 'line', at: 250, from: 55, to: 200 }])
     await page.mouse.up()
     expect(await log(page)).toEqual([])
+  })
+
+  test('stop where the gaps to the neighbours are equal', async ({ page }) => {
+    await page.evaluate(() => {
+      const row = [0, 150, 700].map((x) => box(x, 300, 'width:100px;height:80px'))
+      window.d = pointrix.draggable(box(300, 0, 'width:90px;height:60px'), {
+        modifiers: [pointrix.guides({ targets: () => row, gaps: true, onChange: (g: any) => (window.log = g) })],
+      })
+    })
+    const gaps = async () => (await log(page)).filter((g: any) => g.kind === 'gap').map((g: any) => [g.from, g.to])
+    // 50 between the first two, so the next one belongs at 300.
+    await press(page, 345, 30, [349, 342])
+    expect(await page.evaluate(() => window.d.getPosition().x)).toBe(0)
+    expect(await gaps()).toEqual([
+      [250, 300],
+      [100, 150],
+    ])
+    // Half way between 250 and 700 is 430 for one that is 90 wide.
+    await page.mouse.move(478, 342, { steps: 5 })
+    await frames(page)
+    expect(await page.evaluate(() => window.d.getPosition().x)).toBe(130)
+    expect(await gaps()).toEqual([
+      [250, 430],
+      [520, 700],
+    ])
+    await page.mouse.up()
+    expect(await log(page)).toEqual([])
+  })
+
+  test('align the box around all that moves', async ({ page }) => {
+    await page.evaluate(() => {
+      const other = box(500, 0)
+      const mate = box(150, 200)
+      window.d = pointrix.draggable(box(0, 200), {
+        modifiers: [pointrix.guides({ targets: () => [other], along: () => [mate] })],
+      })
+    })
+    // Together they reach from 0 to 250, and the other one begins at 500.
+    await press(page, 50, 250, [297, 300])
+    await page.mouse.up()
+    expect(await page.evaluate(() => window.d.getPosition().x)).toBe(250)
   })
 
   test('align the edge that is pulled while resizing', async ({ page }) => {
@@ -241,25 +300,24 @@ test.describe('viewport', () => {
 })
 
 test.describe('canvasDrag', () => {
+  const build = (css: string, options: object) => {
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = `position:absolute;left:100px;top:100px;width:400px;height:300px;${css}`
+    document.body.append(canvas)
+    window.things = [
+      { id: 'a', x: 20, y: 20 },
+      { id: 'b', x: 100, y: 20 },
+    ]
+    window.c = pointrix.canvasDrag(canvas, {
+      pick: (p: any) => window.things.findLast((t: any) => Math.abs(t.x - p.x) < 15 && Math.abs(t.y - p.y) < 15),
+      render: ({ x, y }: any, t: any) => Object.assign(t, { x, y }),
+      onDragStart: (e: any) => window.log.push(e.object.id),
+      ...options,
+    })
+  }
+  /** Options as code, because some are functions. */
   const setup = (page: Page, css: string, options: string) =>
-    page.evaluate(
-      ([style, extra]) => {
-        const canvas = document.createElement('canvas')
-        canvas.style.cssText = `position:absolute;left:100px;top:100px;width:400px;height:300px;${style}`
-        document.body.append(canvas)
-        window.things = [
-          { id: 'a', x: 20, y: 20 },
-          { id: 'b', x: 100, y: 20 },
-        ]
-        window.c = pointrix.canvasDrag(canvas, {
-          pick: (p: any) => window.things.findLast((t: any) => Math.abs(t.x - p.x) < 15 && Math.abs(t.y - p.y) < 15),
-          render: ({ x, y }: any, t: any) => Object.assign(t, { x, y }),
-          onDragStart: (e: any) => window.log.push(e.object.id),
-          ...eval(`(${extra})`),
-        })
-      },
-      [css, options] as const,
-    )
+    page.evaluate(`(${build})(${JSON.stringify(css)}, ${options})`)
   const things = (page: Page) => page.evaluate(() => window.things.map((t: any) => [Math.round(t.x), Math.round(t.y)]))
 
   test('moves what is under the pointer, and leaves the rest', async ({ page }) => {

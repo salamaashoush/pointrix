@@ -21,7 +21,7 @@ const cases = [
      export { selectable } from './dist/pointrix-select.mjs'
      export { viewport } from './dist/pointrix-viewport.mjs'
      export { guides, together } from './dist/pointrix-modifiers.mjs'`,
-    16 * KB,
+    16.5 * KB,
   ],
   [
     'drag, drop and sort',
@@ -32,7 +32,7 @@ const cases = [
   ],
   ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.5 * KB],
   ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.5 * KB],
-  ['everything', `export * from './dist/pointrix.mjs'`, 31 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 32 * KB],
 ]
 
 let failed = false

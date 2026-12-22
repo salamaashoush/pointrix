@@ -26,19 +26,19 @@ draggable('#ship', {
 })
 ```
 
-### Resizing
+### Resizing and turning
 
-A handle that is an element of your own takes focus, and arrows move it. Each press is a resize of its own, and the new size is announced. A border without a handle cannot take focus, so give keyboard users handles, each with an `aria-label`.
+A handle that is an element of your own takes focus, and arrows move it. Each press is a resize of its own, and the new size is announced. The handle of a `rotatable` works the same way, and the angle is announced. A border without a handle cannot take focus, so give keyboard users handles, each with an `aria-label`.
 
 ## Draggable ARIA
 
-| Attribute              | Value                                   |
-| ---------------------- | --------------------------------------- |
-| `tabindex`             | `0` (only if not already set)           |
-| `role`                 | `button` (only if not already set)      |
-| `aria-roledescription` | `draggable` (only if not already set)   |
-| `aria-describedby`     | `pointrix-instructions`, after your own |
-| `aria-grabbed`         | toggled `true` / `false` during drag    |
+| Attribute              | Value                                     |
+| ---------------------- | ----------------------------------------- |
+| `tabindex`             | `0` (only if not already set)             |
+| `role`                 | `button`, or `group` with controls inside |
+| `aria-roledescription` | `draggable` (only if not already set)     |
+| `aria-describedby`     | `pointrix-instructions`, after your own   |
+| `aria-grabbed`         | toggled `true` / `false` during drag      |
 
 `destroy()` takes away what was added, and leaves what was yours.
 
@@ -84,8 +84,9 @@ setMessages({
   zone: 'Ablagefläche',
   draggable: 'verschiebbar',
   sortable: 'sortierbar',
-  handle: 'Griff zum Ändern der Größe',
+  handle: 'Griff',
   resized: (width, height) => `${width} mal ${height}`,
+  turned: (degrees) => `${degrees} Grad`,
   item: (pos) => `Element ${pos}`,
 })
 ```

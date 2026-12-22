@@ -99,10 +99,16 @@ sortable('#todo', { group: 'board' })
 sortable('#doing', { group: 'board', accept: (item) => !item.matches('.blocked') })
 ```
 
-A `draggable` with that `group` can be dropped in as well. It stays where it is, and the list gets a copy, as from a palette of tools:
+### From a palette
+
+A `draggable` can be dropped into lists as well. It stays where it is, and the list gets a copy:
 
 ```ts
-draggable('.tool', { group: 'canvas', data: { type: 'button' } })
+import { draggable } from 'pointrix/drag'
+import { lists } from 'pointrix/lists'
+import { sortable } from 'pointrix/sortable'
+
+draggable('.tool', { into: lists('canvas'), data: { type: 'button' } })
 sortable('#canvas', { group: 'canvas', onAdd: ({ item, data }) => item.classList.add(data.type) })
 ```
 
@@ -119,6 +125,10 @@ sortable('#puzzle', { axis: 'xy', swap: true })
 ## With a framework
 
 Set `updateDOM: false` when state renders the list. pointrix animates and reports the new order, and your framework moves the elements. See [frameworks](frameworks.md).
+
+## Smaller
+
+`pointrix/sortable-core` is the same without auto-scroll, for lists that always fit on the screen. It saves 1.2 KB. Pass `autoScroll()` in `modifiers` where one list needs it after all.
 
 ## On a phone
 

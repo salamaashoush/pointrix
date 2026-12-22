@@ -22,6 +22,7 @@ bun run typecheck && bun run lint && bun run format:check
 
 - `docs/*.md` is the reference, read on GitHub and turned into pages by `site/build/docs.ts`. `<!-- demo: name -->` puts a demo from `site/src/demos.ts` there.
 - `bun run site` serves it, `bun run site:build && bun run site:test` checks every page, link and demo. `pages.yml` publishes `main`.
+- `site/src/examples/*.ts` are apps of one file each, tested in `site/tests/examples.spec.ts`. Pictures of them are in `site/public/examples/`.
 - The site imports the library from `src`, so it always shows the code beside it.
 - A new option goes into the table of its page in `docs/`. Sizes and benchmark figures stand in `README.md`, `docs/performance.md` and `site/index.html`.
 - The notes that 2.0 is not on npm leave the site by themselves once `package.json` says 2. The one in `README.md` does not.
@@ -32,9 +33,11 @@ bun run typecheck && bun run lint && bun run format:check
 - `src/space.ts`: maps screen pixels to the local pixels of a transform, and follows scrolling.
 - `src/drag.ts`, `resize.ts`, `gesture.ts`: subclasses that override `_onStart`, `_onMove`, `_onEnd` and `_wants`.
 - `src/dropzone.ts`: zones and their manager. `drops.ts` connects it to `drag.ts` only once a zone exists.
+- `src/sortable-core.ts` is the sortable. `sortable.ts` adds auto-scroll, and `lists.ts` lets draggables in.
+- `src/rotate.ts`, `select.ts`, `viewport.ts`, `canvas.ts`: tools for editors, each an entry. `canvas.ts` is a `Draggable` whose place comes from an object, through a camera.
 - `src/overlay.ts`: the copy in the top layer. Only apps that import it ship it, so the classes know it by its type alone.
 - `src/visible.ts`: the part of an element that scrollers and iframes leave visible.
-- `src/sortable.ts`: lists and grids. One `Pointrix` on the container serves every item, and everything about a running sort lives in `_sort`.
+- Sorting: lists and grids. One `Pointrix` on the container serves every item, and everything about a running sort lives in `_sort`.
 - `src/modifiers/`: position and size transforms that mutate a shared context.
 - `src/binding.ts`: what all framework bindings share. `creators.ts` binds each class, `signals.ts` serves barq and Solid.
 

@@ -30,8 +30,17 @@ const ROW = 26
 const HEAD = 40
 const canvas = document.querySelector<HTMLCanvasElement>('canvas')!
 const context = canvas.getContext('2d')!
-const colors = getComputedStyle(document.documentElement)
-const color = (name: string) => colors.getPropertyValue(name).trim()
+
+/** A canvas knows nothing of CSS variables, so an element has to say what they come to. */
+let shades: Record<'wire' | 'card' | 'link', string>
+function readShades(): void {
+  const read = (name: string) => {
+    canvas.style.color = `var(--${name})`
+    return getComputedStyle(canvas).color
+  }
+  shades = { wire: read('wire'), card: read('card'), link: read('link') }
+}
+readShades()
 
 const node = (name: string, x: number, y: number, shade: string, inputs: number, outputs: number): Node => ({
   kind: 'node',
@@ -155,7 +164,7 @@ function paint(): void {
   context.clearRect(0, 0, canvas.width, canvas.height)
   context.setTransform(a * ratio, 0, 0, d * ratio, e * ratio, f * ratio)
 
-  const line = color('--wire')
+  const line = shades.wire
   context.lineWidth = 4
   context.lineCap = 'round'
   context.strokeStyle = line
@@ -164,7 +173,7 @@ function paint(): void {
 
   for (const n of nodes) {
     const height = heightOf(n)
-    context.fillStyle = color('--card')
+    context.fillStyle = shades.card
     context.beginPath()
     context.roundRect(n.x, n.y, WIDTH, height, 12)
     context.fill()
@@ -177,7 +186,7 @@ function paint(): void {
     context.textBaseline = 'middle'
     context.fillText(n.name, n.x + 12, n.y + (HEAD - 8) / 2)
     if (n === focused) {
-      context.strokeStyle = color('--link')
+      context.strokeStyle = shades.link
       context.lineWidth = 3
       context.beginPath()
       context.roundRect(n.x - 4, n.y - 4, WIDTH + 8, height + 8, 15)
@@ -216,5 +225,8 @@ for (const n of nodes) {
 const fit = () => view.fit({ x: 0, y: 0, width: 1070, height: 360 }, innerWidth < 700 ? 16 : 60)
 document.querySelector('#fit')!.addEventListener('click', fit)
 new ResizeObserver(() => (fit(), paint())).observe(canvas)
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw)
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  readShades()
+  draw()
+})
 void document.fonts.ready.then(draw)

@@ -238,8 +238,8 @@ blocks.forEach((b, i) => {
 
 function centre(): void {
   const { clientWidth: w, clientHeight: h } = canvas
-  const scale = Math.min(w / (SIZE * TILE * 1.9), h / (SIZE * TILE * 1.45), 1.5)
-  view.set({ x: w / 2, y: (h - SIZE * TILE * scale) / 2 + 30 * scale, scale })
+  const scale = Math.min(w / (SIZE * TILE * 1.9), h / (SIZE * TILE * 1.6), 1.5)
+  view.set({ x: w / 2, y: (h - SIZE * TILE * scale) / 2 + (innerWidth > 760 ? 10 : 30) * scale, scale })
 }
 document.querySelector('#fit')!.addEventListener('click', centre)
 if (gl) {

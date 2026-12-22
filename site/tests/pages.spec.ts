@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const names = readdirSync(resolve(import.meta.dirname, '../../docs')).map((f) => f.replace('.md', ''))
-const pages = ['', ...names.map((n) => `docs/${n}/`)]
+const examples = ['', 'design/', 'form/', 'canvas/', 'webgl/', 'planner/'].map((e) => `examples/${e}`)
+const pages = ['', ...names.map((n) => `docs/${n}/`), ...examples]
 
 for (const path of pages)
   test(`${path || 'the front page'} loads, fits, and links to things that exist`, async ({ page, request }) => {
@@ -19,7 +20,8 @@ for (const path of pages)
       expect(over, `at ${width}`).toBeLessThanOrEqual(0)
     }
     // An empty place where a demo should be means its name is wrong.
-    for (const demo of await page.locator('[data-demo]').all()) await expect(demo).not.toBeEmpty()
+    for (const demo of await page.locator('[data-demo]').all())
+      expect(await demo.evaluate((el) => el.childElementCount)).toBeGreaterThan(0)
 
     const links = await page
       .locator('a[href]')

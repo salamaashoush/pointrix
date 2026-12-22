@@ -66,8 +66,12 @@ import { guides } from 'pointrix/modifiers'
 
 guides({
   targets: () => document.querySelectorAll('.shape:not(.selected)'),
-  onChange: (lines) => draw(lines), // { axis, at, from, to }, in pixels of the window
+  along: () => selection.selected, // align the box around all that moves
+  gaps: true, // and stop where the gaps to the neighbours are equal
+  onChange: (lines) => draw(lines),
 })
 ```
 
-What it costs does not grow with the drawing: a thousand elements take 0.08 ms of script a frame.
+Each line has an `axis`, a `kind` of `'line'` or `'gap'`, and `at`, `from` and `to` in pixels of the window. [How the design tool draws them](https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/lines.ts) is one short function.
+
+The lines are sorted when a drag starts, so a move looks at a few and not at all. With a thousand elements that is 0.08 ms of script a frame, and 0.16 with `gaps`.

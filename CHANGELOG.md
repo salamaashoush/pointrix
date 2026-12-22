@@ -30,6 +30,10 @@
 
 ### Added
 
+- For editors: `rotatable`, `selectable`, `viewport`, and the modifiers `guides` and `together`. Each is an import of its own, with a binding in every framework.
+- `canvasDrag`, for what is drawn on a canvas or with WebGL.
+- `pointrix/sortable-core`, a sortable without auto-scroll.
+- `Sortable.grab(item)`.
 - Resizing with the keyboard, for handles that are elements.
 - Turned and mirrored elements resize along their own sides. They used to pick the wrong edge and drift.
 - Keyboard control for `Draggable` and `Sortable`. The instructions for it were announced before, but it did not exist.
@@ -39,7 +43,7 @@
 
 - One drop zone gets a drag, by `priority`, nesting and order. `overlap` functions with `closestCenter` and `closestCorners`, `DropEvent.reject()`, `data`, zones in iframes, and announcements for zones.
 - `pointrix/overlay`: drag a copy in the top layer, with your own element and drop animation.
-- `Sortable`: `droppable`, `accept`, `swap`, `modifiers`, `overlay`, `easing`, `data` and `onSortStart`. A `Draggable` with a `group` can be dropped into lists.
+- `Sortable`: `droppable`, `accept`, `swap`, `modifiers`, `overlay`, `easing`, `data` and `onSortStart`. A `Draggable` with `into: lists('name')`, from `pointrix/lists`, can be dropped into lists.
 - `render` for `Draggable` and `Resizable`, which shows the position or size without the library touching the element.
 - `Resizable`: your own elements as handles in `edges`, `momentum`, `onResizeSettle`.
 - `startAxis`, `dragClass`, `holdRepeat`, `holdDelay` and `threshold` for each kind of pointer, and `keyboard.keys`.

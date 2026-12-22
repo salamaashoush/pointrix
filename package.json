@@ -1,10 +1,12 @@
 {
   "name": "pointrix",
   "version": "1.1.0",
-  "description": "Drag, drop, resize, sort and pinch for the web. Small, accessible, no dependencies, with React, Vue, Svelte, Solid and barq bindings.",
+  "description": "Drag, drop, resize, rotate, sort and pinch for the web. Small, accessible, no dependencies, with React, Vue, Svelte, Solid and barq bindings.",
   "keywords": [
     "accessible",
+    "alignment-guides",
     "barq",
+    "canvas",
     "drag",
     "drag-and-drop",
     "draggable",
@@ -22,12 +24,14 @@
     "resizable",
     "resize",
     "rotate",
+    "selection",
     "solid",
     "sortable",
     "svelte",
     "tiny",
     "touch",
     "vue",
+    "webgl",
     "zero-dependency"
   ],
   "homepage": "https://github.com/salamaashoush/pointrix#readme",

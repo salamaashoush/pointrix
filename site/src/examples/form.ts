@@ -2,6 +2,7 @@
 import { autoScroll, draggable, dropzone, guides, overlay, resizable } from 'pointrix'
 import type { Draggable, Resizable } from 'pointrix'
 import { copyButton } from '../code'
+import { drawGuides } from './lines'
 
 type Kind = 'signature' | 'name' | 'date' | 'text' | 'check'
 interface Field {
@@ -21,7 +22,6 @@ const KINDS: Record<Kind, { label: string; width: number; height: number }> = {
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const pages = [...document.querySelectorAll<HTMLElement>('.sheet-page')]
-const lines = $('#lines')
 let all: Field[] = []
 let chosen: Field | undefined
 const who = () => $<HTMLInputElement>('[name=who]:checked').value
@@ -35,17 +35,8 @@ function choose(field?: Field): void {
 const align = () =>
   guides({
     targets: () => all.filter((f) => f !== chosen).map((f) => f.el),
-    onChange: (found) =>
-      lines.replaceChildren(
-        ...found.map(({ axis, at, from, to }) => {
-          const line = document.createElement('i')
-          line.style.cssText =
-            axis === 'x'
-              ? `left:${at}px;top:${from}px;height:${to - from}px;width:1px`
-              : `top:${at}px;left:${from}px;width:${to - from}px;height:1px`
-          return line
-        }),
-      ),
+    gaps: true,
+    onChange: drawGuides($('#lines')),
   })
 
 /** Pixels become shares again, and what was moved with a transform gets a place of its own. */
