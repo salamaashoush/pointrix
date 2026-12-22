@@ -27,26 +27,22 @@
       </nav>
     </header>
     <main id="content">
-      <section class="hero" id="hero">
-        <canvas aria-label="Objects to drag"></canvas>
-        <p class="grab" aria-hidden="true">Grab one</p>
+      <section class="hero">
         <div class="pitch">
           <h1>Make anything movable</h1>
-          <div>
-            <p>
-              Drag, drop, resize, rotate, sort and pinch. One small library for a mouse, a finger, a pen and a keyboard,
-              without any dependencies.
-            </p>
-            <p class="actions">
-              <button class="button" type="button" id="copy"><code>npm install pointrix</code><span>Copy</span></button>
-              <a class="button quiet" href="/docs/getting-started/">Read the docs</a>
-            </p>
-            <!-- if unreleased -->
-            <p class="small">This page runs 2.0, which is not on npm yet. npm still has %VERSION%.</p>
-            <!-- end -->
-          </div>
+          <p>
+            Lists that sort, pictures that resize and turn, notes that drop where they belong. One small library for a
+            mouse, a finger, a pen and a keyboard.
+          </p>
+          <p class="actions">
+            <button class="button" type="button" id="copy"><code>npm install pointrix</code><span>Copy</span></button>
+            <a class="button quiet" href="/docs/getting-started/">Read the docs</a>
+          </p>
+          <!-- if unreleased -->
+          <p class="small">This page runs 2.0, which is not on npm yet. npm still has %VERSION%.</p>
+          <!-- end -->
         </div>
-        <output class="readout" id="readout" aria-hidden="true"></output>
+        <div class="workspace" id="workspace"></div>
       </section>
 
       <section class="band">

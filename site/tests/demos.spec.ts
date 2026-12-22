@@ -20,51 +20,61 @@ async function carry(page: Page, what: Locator, to: Locator) {
   await page.mouse.up()
 }
 
-/** Which of red, green and blue is strongest at a place on the screen, as what is drawn has no elements. */
-async function hue(page: Page, x: number, y: number) {
-  const shot = await page.screenshot({ clip: { x: x - 2, y: y - 2, width: 4, height: 4 } })
-  return page.evaluate(async (data) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${data}`
-    await image.decode()
-    const c = document.createElement('canvas').getContext('2d')!
-    c.drawImage(image, 0, 0)
-    const [r, g, b] = c.getImageData(1, 1, 1, 1).data
-    return Math.max(r, g, b) - Math.min(r, g, b) < 40 ? 'none' : r > b ? 'red' : 'blue'
-  }, shot.toString('base64'))
-}
-/** The blue ball at the top of the page, once it has arrived. */
-async function ball(page: Page) {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('')
-  const drawn = page.locator('.hero:is(.drawn, .no-webgl)')
-  await expect(drawn).toBeAttached({ timeout: 15_000 })
-  test.skip(/no-webgl/.test((await drawn.getAttribute('class')) ?? ''), 'no graphics card here')
-  const { width, height } = (await page.locator('.hero canvas').boundingBox())!
-  const wide = width > 900
-  const from = [width * (wide ? 0.79 : 0.21), height * (wide ? 0.23 : 0.17)] as const
-  await expect.poll(() => hue(page, ...from), { timeout: 15_000 }).toBe('blue')
-  return { from, width, height }
-}
+test.describe('the workspace at the top', () => {
+  const spot = async (page: Page, selector: string) => centre(page.locator(`.workspace ${selector}`).first())
+  const order = (page: Page) => page.locator('.todo li:not(.pointrix-overlay)').allTextContents()
 
-test('an object at the top of the page can be dragged', async ({ page }) => {
-  const { from, width, height } = await ball(page)
-  const to = [width * 0.3, height * 0.45] as const
-  await page.mouse.move(...from)
-  await page.mouse.down()
-  await page.mouse.move(...to, { steps: 8 })
-  await page.waitForTimeout(350)
-  await page.mouse.up()
-  await expect(page.locator('.hero')).toHaveClass(/touched/)
-  await expect.poll(() => hue(page, ...to), { timeout: 15_000 }).toBe('blue')
-  await expect.poll(() => hue(page, ...from), { timeout: 15_000 }).not.toBe('blue')
-})
+  test('a cursor shows what can be done, once', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await page.goto('')
+    await expect(page.locator('.says')).toHaveText('sortable(list)')
+    await expect(page.locator('.says')).toHaveText('resizable(photo)', { timeout: 8000 })
+    expect(await order(page)).toEqual(['Charge the lamp', 'Buy matches', 'Pack the tent', 'Fill the bottles'])
+    await expect(page.locator('.says')).toHaveText('guides({ targets })', { timeout: 8000 })
+    expect(await page.locator('.photo').evaluate((el: HTMLElement) => el.offsetWidth)).toBeGreaterThan(270)
+    await expect(page.locator('#lines .line').first()).toBeAttached({ timeout: 5000 })
+    await expect(page.locator('.cursor')).toHaveCount(0, { timeout: 8000 })
+    // Nothing of that was read out.
+    await expect(page.locator('[aria-live]:not(:empty)')).toHaveCount(0)
+    await expect(page.locator('.photo')).toHaveAttribute('tabindex', '0')
+  })
 
-test('an object at the top of the page can be moved with the keyboard', async ({ page }) => {
-  const { from } = await ball(page)
-  await page.locator('.hero canvas button', { hasText: 'Blue ball' }).focus()
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
-  await expect.poll(() => hue(page, from[0], from[1] + 160), { timeout: 15_000 }).toBe('blue')
+  test('it stops for whoever comes, and everything works', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await page.goto('')
+    await expect(page.locator('.cursor')).toHaveCount(1)
+    await page.mouse.move(...(await spot(page, '.sun')))
+    await expect(page.locator('.cursor')).toHaveCount(0)
+    expect(await order(page)).toEqual(['Pack the tent', 'Charge the lamp', 'Buy matches', 'Fill the bottles'])
+
+    // Turned by the knob, it stays where it is.
+    const photo = page.locator('.photo')
+    const [x, y] = await centre(photo)
+    const [kx, ky] = await spot(page, '.handles .knob')
+    await page.mouse.move(kx, ky)
+    await page.mouse.down()
+    await page.mouse.move(x + 160, y, { steps: 10 })
+    await page.mouse.up()
+    const now = await centre(photo)
+    expect(Math.hypot(now[0] - x, now[1] - y)).toBeLessThan(1.5)
+
+    await carry(page, page.locator('.sticky'), page.locator('.todo li').nth(2))
+    await expect(page.locator('.todo li:not(.pointrix-overlay)')).toHaveCount(5)
+    expect(await order(page)).toContain('Call the campsite')
+    await expect(page.locator('.sticky:not(li)')).toHaveCount(0)
+  })
+
+  test('it works from the keyboard', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('')
+    await expect(page.locator('.cursor')).toHaveCount(0)
+    await page.locator('.todo li').first().focus()
+    for (const key of ['Space', 'ArrowDown', 'Space']) await page.keyboard.press(key)
+    expect((await order(page)).slice(0, 2)).toEqual(['Charge the lamp', 'Pack the tent'])
+    await page.locator('.handles .s.e').focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    expect(await page.locator('.photo').evaluate((el: HTMLElement) => el.offsetWidth)).toBe(302)
+  })
 })
 
 test('a letter of the name can be pulled out, and goes back', async ({ page }) => {
