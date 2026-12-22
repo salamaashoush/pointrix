@@ -71,6 +71,37 @@ test.describe('design tool', () => {
     expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(190)
   })
 
+  test('keeps proportions with the lock and with Shift', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [900, 400])
+    const size = async () => [
+      Number(await field(page, 'width').inputValue()),
+      Number(await field(page, 'height').inputValue()),
+    ]
+    const ratio = async () => {
+      const [w, h] = await size()
+      return w / h
+    }
+    const grow = async () => {
+      const [x, y] = await middle(page.locator('.handles .s.e'))
+      await pull(page, [x, y], [x + 60, y + 10])
+    }
+    await page.keyboard.down('Shift')
+    await grow()
+    await page.keyboard.up('Shift')
+    expect((await size())[0]).toBeGreaterThan(180)
+    expect(await ratio()).toBeCloseTo(150 / 90, 1)
+    await page.getByRole('button', { name: 'Keep ratio' }).click()
+    await grow()
+    expect(await ratio()).toBeCloseTo(150 / 90, 1)
+    await field(page, 'width').fill('300')
+    await field(page, 'width').press('Enter')
+    expect(await size()).toEqual([300, 180])
+    await page.getByRole('button', { name: 'Keep ratio' }).click()
+    await grow()
+    expect(await ratio()).toBeGreaterThan(1.75)
+  })
+
   test('turns with the knob, and resizes what is turned', async ({ page }) => {
     await expect(field(page, 'angle')).toHaveValue('-18')
     const [cx, cy] = await middle(shape(page, 2))

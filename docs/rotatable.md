@@ -35,7 +35,7 @@ To snap only while Shift is held:
 ```ts
 rotatable('#card', {
   handle: '.knob',
-  snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+  snap: (e) => (e.shiftKey ? 15 : undefined),
 })
 ```
 

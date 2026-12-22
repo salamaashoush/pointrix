@@ -28,7 +28,7 @@ export class Selectable extends Pointrix {
     super(element, {
       ...options,
       onTap: (e) => {
-        if (!e.originalEvent.shiftKey) this.select([])
+        if (!e.shiftKey) this.select([])
         this._select.onTap?.(e)
       },
     })
@@ -56,7 +56,9 @@ export class Selectable extends Pointrix {
   }
 
   _itemAt(e: Event): HTMLElement | null {
-    const item = (e.target as Element).closest<HTMLElement>(this._select.items)
+    const target = e.target as Element
+    const { items, ignoreFrom } = this._select
+    const item = ignoreFrom && target.closest(ignoreFrom) ? null : target.closest<HTMLElement>(items)
     return item && this._element.contains(item) ? item : null
   }
 
@@ -100,7 +102,7 @@ export class Selectable extends Pointrix {
           : r.left < right && r.right > left && r.top < bottom && r.bottom > top,
       )
       .map(([el]) => el)
-    this.select(e.originalEvent.shiftKey ? [...this._before, ...hit] : hit)
+    this.select(e.shiftKey ? [...this._before, ...hit] : hit)
   }
 
   _onEnd(_e: InteractionEvent, revert: boolean): void {

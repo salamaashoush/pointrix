@@ -23,6 +23,11 @@ export interface InteractionEvent {
   pointers: PointerState[]
   isPrimary: boolean
   originalEvent: PointerEvent
+  /** Which of these keys are down now. Pressing one counts at once, without the pointer having to move. */
+  shiftKey: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
   /** True on the final event of an interaction that was cancelled instead of completed. */
   cancelled: boolean
   /** What is driving the interaction. */
@@ -176,6 +181,8 @@ export class Pointrix {
   _options: PointrixOptions
   _pointers: PointerState[] = []
   _active = false
+  /** The last event that told which keys are down. */
+  _modifiers: PointerEvent | KeyboardEvent | undefined
   /** Pointers past this count are ignored, so a second finger cannot make a drag jump. */
   _maxPointers = Infinity
   /** Pointers needed before the interaction starts. */
@@ -381,10 +388,12 @@ export class Pointrix {
         pointerup: (e) => this._pointerUp(e, false),
         pointercancel: (e) => this._pointerUp(e, true),
         keydown: (e) => {
+          this._press(e)
           if (e.key !== 'Escape' || !this._active) return
           stop(e)
           this.cancel(true)
         },
+        keyup: (e) => this._press(e),
         // A long press would open it over the drag, and so does the button on a Mac when that is what drags.
         contextmenu: (e) => {
           const { mouseButtons = 1 } = this._options
@@ -395,6 +404,13 @@ export class Pointrix {
     )
   }
 
+  /** Shift and its like change what the same place of the pointer means. */
+  _press(e: KeyboardEvent): void {
+    if (this._virtual || !/^(Shift|Alt|Control|Meta)$/.test(e.key)) return
+    this._modifiers = e
+    if (this._active) this._invalidate()
+  }
+
   /** Returns true if this instance took the pointer. */
   _addPointer(e: PointerEvent): boolean {
     if (this._virtual) this.cancel()
@@ -403,7 +419,7 @@ export class Pointrix {
     const { preventScroll, onHold, holdDuration = 600, holdDelay, threshold } = this._options
     this._hold = forPointer(holdDelay, e)
     this._slack = forPointer(threshold, e) ?? 3
-    this._down = this._latest = e
+    this._down = this._latest = this._modifiers = e
     if (preventScroll !== false) e.preventDefault()
 
     const { x, y } = this.getOrigin()
@@ -434,6 +450,7 @@ export class Pointrix {
       this._pointerUp(e, true)
       return
     }
+    this._modifiers = e
     const { current, start } = pointer
     let x = e.clientX
     let y = e.clientY
@@ -574,7 +591,7 @@ export class Pointrix {
     const { left, top, width, height } = this.getRect(this._grip())
     const { x, y } = this.getOrigin()
     this._virtual = true
-    this._latest = undefined
+    this._latest = this._modifiers = undefined
     this._track(VIRTUAL, left + width / 2 - x, top + height / 2 - y, performance.now())
     this._start(noEvent())
     if (!this._active) this._release()
@@ -749,6 +766,8 @@ export class Pointrix {
     event.pointers = this._pointers
     event.isPrimary = originalEvent.isPrimary
     event.originalEvent = originalEvent
+    const { shiftKey, altKey, ctrlKey, metaKey } = this._modifiers ?? originalEvent
+    Object.assign(event, { shiftKey, altKey, ctrlKey, metaKey })
     event.cancelled = false
     event.input = this._virtual ? 'keyboard' : 'pointer'
     return event

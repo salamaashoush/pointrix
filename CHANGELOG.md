@@ -34,6 +34,7 @@
 - `canvasDrag`, for what is drawn on a canvas or with WebGL.
 - `pointrix/sortable-core`, a sortable without auto-scroll.
 - `Sortable.grab(item)`.
+- `aspectRatio` can be a function, so Shift can keep the proportions. Events have `shiftKey`, `altKey`, `ctrlKey` and `metaKey`, and pressing one updates the interaction at once.
 - A pivot: `rotatable` turns around it, `pivotHandle` lets people move it, and `resizable` can resize from it with `fromPivot`.
 - Resizing with the keyboard, for handles that are elements.
 - Turned and mirrored elements resize along their own sides. They used to pick the wrong edge and drift.

@@ -23,6 +23,8 @@ interface Shape {
   height: number
   angle: number
   color: string
+  /** Width and height keep their proportions. */
+  locked?: boolean
   text?: string
 }
 interface Live {
@@ -56,7 +58,13 @@ const view = viewport(stage, {
   },
 })
 
-const selection = selectable(stage, { items: '.shape', boxClass: 'marquee', onSelect: showSelection })
+const selection = selectable(stage, {
+  items: '.shape',
+  // Shift on a handle keeps the proportions, and does not unselect.
+  ignoreFrom: '.handles',
+  boxClass: 'marquee',
+  onSelect: showSelection,
+})
 const chosen = () => selection.selected.map((el) => live.find((l) => l.el === el)!)
 
 /** Moving and resizing align to the same shapes: all that stay where they are. */
@@ -96,14 +104,15 @@ function add(shape: Shape): Live {
       edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
       minWidth: 8,
       minHeight: 8,
-      fromPivot: (e) => e.originalEvent.altKey,
+      aspectRatio: (e) => (e.shiftKey || shape.locked) && 'preserve',
+      fromPivot: (e) => e.altKey || 'across',
       modifiers: [align()],
       onResizeMove: read,
       onResizeEnd: save,
     }),
     turn: rotatable(el, {
       handle: '.knob',
-      snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+      snap: (e) => (e.shiftKey ? 15 : undefined),
       onRotateMove: read,
       onRotateEnd: save,
     }),
@@ -257,15 +266,28 @@ function showFields(): void {
     const input = fields.elements.namedItem(name) as HTMLInputElement
     if (document.activeElement !== input) input.value = String(Math.round(shape[name]))
   }
+  $('#lock').ariaPressed = String(!!shape.locked)
   for (const input of fields.querySelectorAll<HTMLInputElement>('[name=color]'))
     input.checked = input.value === shape.color
 }
+const lock = $('#lock')
+lock.addEventListener('click', () => {
+  const locked = lock.ariaPressed !== 'true'
+  for (const l of chosen()) l.shape.locked = locked
+  save()
+})
 fields.addEventListener('submit', (e) => e.preventDefault())
 fields.addEventListener('change', (e) => {
   const { name, value } = e.target as HTMLInputElement
   for (const l of chosen()) {
-    if (name === 'color') l.shape.color = value
-    else if (Number.isFinite(Number(value))) l.shape[name as (typeof NUMBERS)[number]] = Number(value)
+    const { shape } = l
+    const n = Number(value)
+    if (name === 'color') shape.color = value
+    else if (Number.isFinite(n)) {
+      if (shape.locked && name === 'width') shape.height *= n / shape.width
+      if (shape.locked && name === 'height') shape.width *= n / shape.height
+      shape[name as (typeof NUMBERS)[number]] = n
+    }
     paint(l)
   }
   save()

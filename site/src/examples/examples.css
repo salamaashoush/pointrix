@@ -637,3 +637,33 @@
     display: none;
   }
 }
+
+#lock {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 8px 0 5px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--stage);
+  font-size: 13px;
+  cursor: pointer;
+}
+#lock svg {
+  flex: none;
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#lock[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--paper);
+}
+#lock[aria-pressed='true'] .free,
+#lock[aria-pressed='false'] .held {
+  display: none;
+}

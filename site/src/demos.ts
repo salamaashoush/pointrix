@@ -197,13 +197,14 @@ function resize(root: HTMLElement): void {
     <div class="dial"><fieldset><legend>When resizing, keep</legend><div class="choices">
       <label><input type="radio" name="${name}" checked><span>The other side</span></label>
       <label><input type="radio" name="${name}" value="pivot"><span>The pivot</span></label>
+      <label><input type="checkbox"><span>Proportions</span></label>
     </div></fieldset><output></output></div></div>`,
   )
   const sheet = $('.sheet')
   const turn = rotatable(sheet, {
     handle: '.turner',
     pivotHandle: '.pivot',
-    snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+    snap: (e) => (e.shiftKey ? 15 : undefined),
     onRotateMove: () => say(),
     onRotateEnd: () => say(),
     onPivotMove: () => say(),
@@ -222,7 +223,8 @@ function resize(root: HTMLElement): void {
   })
   resizable(sheet, {
     edges: { top: '.top', right: '.right', bottom: '.bottom', left: '.left' },
-    fromPivot: () => $<HTMLInputElement>('[value=pivot]').checked,
+    aspectRatio: (e) => (e.shiftKey || $<HTMLInputElement>('[type=checkbox]').checked) && 'preserve',
+    fromPivot: (e) => e.altKey || $<HTMLInputElement>('[value=pivot]').checked || 'across',
     minWidth: 70,
     minHeight: 70,
     maxWidth: 300,
@@ -334,7 +336,7 @@ function rotate(root: HTMLElement): void {
   rotatable(cube, {
     handle: '.knob',
     pivotHandle: '.pivot',
-    snap: (e) => (e.originalEvent.shiftKey ? 15 : undefined),
+    snap: (e) => (e.shiftKey ? 15 : undefined),
     onRotateMove: ({ angle }) => ($('b').textContent = `${Math.round(angle)}°`),
   })
   draggable(cube, { bounds: 'parent' })

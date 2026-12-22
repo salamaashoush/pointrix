@@ -38,14 +38,19 @@ export interface ResizeOptions extends PointrixOptions {
   minHeight?: number
   maxWidth?: number
   maxHeight?: number
-  aspectRatio?: number | 'preserve'
+  /**
+   * Width divided by height, or `'preserve'` for what it is at the start. A function can decide by
+   * the event, such as only with Shift: `(e) => e.shiftKey && 'preserve'`.
+   */
+  aspectRatio?: number | 'preserve' | ((event: InteractionEvent) => number | 'preserve' | false | undefined)
   square?: boolean
   /**
    * Keep the pivot in place and not the opposite side, so that both sides move. The pivot is the
-   * `transform-origin`, which is the centre unless it was changed. A function can decide by the
-   * event, such as only with Alt.
+   * `transform-origin`, which is the centre unless it was changed. With `'across'` this goes only
+   * for the direction that is not pulled: a side that keeps its ratio then grows evenly to both
+   * sides, as in design tools. A function can decide by the event, such as only with Alt.
    */
-  fromPivot?: boolean | ((event: InteractionEvent) => boolean)
+  fromPivot?: boolean | 'across' | ((event: InteractionEvent) => boolean | 'across')
   invert?: 'none' | 'negate' | 'reposition'
   grid?: { width: number; height: number }
   modifiers?: Modifier[]
@@ -109,7 +114,7 @@ export class Resizable extends Pointrix {
   _turn: Turn | null = null
   /** Where the pivot is, as shares of the size, and whether it is what stays. */
   _pivot: Point = { x: 0.5, y: 0.5 }
-  _pivots = false
+  _pivots: boolean | 'across' = false
   /** From the element's own pixels to the screen, while the pointer is over it. */
   _aim: DOMMatrix | undefined
   /** Ends momentum. */
@@ -279,8 +284,8 @@ export class Resizable extends Pointrix {
           }
     this._startSize = size
     this._size = { ...size }
-    const { square, aspectRatio, modifiers, onResizeStart } = this._resize
-    this._ratio = square ? 1 : aspectRatio === 'preserve' ? size.width / size.height : aspectRatio || 0
+    const { modifiers, onResizeStart } = this._resize
+    this._decide(e)
 
     this._laid = { x: 0, y: 0 }
     if (!render) el.style.willChange = 'width, height, transform'
@@ -310,12 +315,20 @@ export class Resizable extends Pointrix {
     })
   }
 
+  /** Ask the options that can depend on the event. */
+  _decide(e: InteractionEvent): void {
+    const { square, aspectRatio, fromPivot = false } = this._resize
+    const { width, height } = this._startSize
+    const ratio = square ? 1 : typeof aspectRatio === 'function' ? aspectRatio(e) : aspectRatio
+    this._ratio = ratio === 'preserve' ? width / height : ratio || 0
+    this._pivots = typeof fromPivot === 'function' ? fromPivot(e) : fromPivot
+  }
+
   _onMove(e: InteractionEvent): void {
     if (!this._edges) return
     const { total, current, velocity } = e.pointers[0]
     const origin = this.getOrigin()
-    const { fromPivot } = this._resize
-    this._pivots = typeof fromPivot === 'function' ? fromPivot(e) : !!fromPivot
+    this._decide(e)
     this._pull(total, velocity, { x: current.x + origin.x, y: current.y + origin.y })
     this._resize.onResizeMove?.(this._toResizeEvent(e))
   }
@@ -338,7 +351,11 @@ export class Resizable extends Pointrix {
     let moved = this._space.toLocal(total.x, total.y)
     if (this._turn) moved = turned(this._turn.rest.inverse(), moved.x, moved.y)
 
-    const anchor = this._pivots ? { ...this._pivot } : { x: +f.left, y: +f.top }
+    const by = this._pivots
+    const anchor = {
+      x: by === true || (by && !f.left && !f.right) ? this._pivot.x : +f.left,
+      y: by === true || (by && !f.top && !f.bottom) ? this._pivot.y : +f.top,
+    }
     // How much longer it gets when the edge at a share moves this far. Not at all from the edge itself.
     const longer = (by: number, edge: number, still: number) =>
       Math.abs(edge - still) < 0.01 ? 0 : by / (edge - still)
@@ -390,6 +407,7 @@ export class Resizable extends Pointrix {
     if (modifiers?.length) {
       const c = this._fillContext(velocity, moved, pointer)
       c.anchor = anchor
+      c.ratio = ratio
       for (const modifier of modifiers) {
         const { x, y } = c.position
         const before = still(c.size!)
@@ -398,6 +416,15 @@ export class Resizable extends Pointrix {
         const after = still(c.size!)
         if (c.position.x === x) c.position.x += before.x - after.x
         if (c.position.y === y) c.position.y += before.y - after.y
+      }
+      const { width: w, height: h } = c.size!
+      if (ratio && Math.abs(w - h * ratio) > 0.01) {
+        // One of them changed a side, and the other side goes along.
+        if (w === size.width) c.size!.width = h * ratio
+        else c.size!.height = w / ratio
+        const now = still(c.size!)
+        c.position.x = from.x + was.x - now.x
+        c.position.y = from.y + was.y - now.y
       }
       Object.assign(place, c.position)
       Object.assign(size, c.size)

@@ -126,6 +126,18 @@ test.describe('selectable', () => {
     expect((await log(page)).at(-1)).toBe('')
   })
 
+  test('handles named in ignoreFrom do not change what is chosen', async ({ page }) => {
+    await page.evaluate(() => {
+      document.querySelector('#i0')!.innerHTML = '<b class="grip" style="position:absolute;inset:0">g</b>'
+      window.s.updateOptions({ ignoreFrom: '.grip' })
+      window.s.select([document.querySelector('#i0')])
+    })
+    await page.keyboard.down('Shift')
+    await page.mouse.click(100, 100)
+    await page.keyboard.up('Shift')
+    expect(await chosen(page)).toBe('i0')
+  })
+
   test('Escape gives back what was chosen before the box', async ({ page }) => {
     await page.mouse.click(400, 100)
     await press(page, 20, 200, [250, 100])
@@ -520,4 +532,41 @@ test.describe('a pivot', () => {
     await page.keyboard.press('ArrowLeft')
     expect(await page.evaluate(() => window.d.getPosition().x)).toBe(0)
   })
+})
+
+test('Shift keeps the proportions and Alt goes from the centre, as soon as they are pressed', async ({ page }) => {
+  await page.evaluate(() => {
+    window.el = box(200, 200, 'width:200px;height:100px')
+    pointrix.resizable(window.el, {
+      aspectRatio: (e: any) => e.shiftKey && 'preserve',
+      fromPivot: (e: any) => e.altKey || 'across',
+      modifiers: [pointrix.guides({ targets: () => [window.other] })],
+    })
+    window.other = box(503, 500, 'width:50px;height:50px')
+  })
+  const rect = () =>
+    page.evaluate(() => {
+      const r = window.el.getBoundingClientRect()
+      return [r.left, r.top, r.width, r.height].map(Math.round)
+    })
+  await press(page, 398, 250, [438, 250])
+  expect(await rect()).toEqual([200, 200, 240, 100])
+  // The pointer does not move from here on.
+  await page.keyboard.down('Shift')
+  await frames(page)
+  expect(await rect()).toEqual([200, 190, 240, 120])
+  await page.keyboard.down('Alt')
+  await frames(page)
+  expect(await rect()).toEqual([160, 180, 280, 140])
+  await page.keyboard.up('Alt')
+  await page.keyboard.up('Shift')
+  await frames(page)
+  expect(await rect()).toEqual([200, 200, 240, 100])
+  // Pulled on to a line, the other side goes along.
+  await page.keyboard.down('Shift')
+  await page.mouse.move(498, 250, { steps: 4 })
+  await frames(page)
+  expect(await rect()).toEqual([200, 174, 303, 152])
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
 })

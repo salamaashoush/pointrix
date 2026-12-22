@@ -25,6 +25,7 @@ It takes [the options every interaction has](getting-started.md#options-every-in
 | Option          | Type                  | Default      | Description                                                       |
 | --------------- | --------------------- | ------------ | ----------------------------------------------------------------- |
 | `items`         | `string`              |              | CSS selector for what can be chosen                               |
+| `ignoreFrom`    | `string`              |              | Presses here do not choose, such as on handles inside an item     |
 | `selectedClass` | `string`              | `'selected'` | Class on what is chosen                                           |
 | `boxClass`      | `string`              |              | Class on the box. With one it has no colours of its own.          |
 | `hit`           | `'touch' \| 'inside'` | `'touch'`    | Whether the box takes what it touches, or only what is all inside |

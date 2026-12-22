@@ -176,7 +176,7 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
       // Sorted once, so that a move looks at a few of them and not at all.
       for (const axis of ['x', 'y'] as const) lines[axis].sort((a, b) => a.at - b.at)
     },
-    modify({ position, startPosition, size, startSize, edges, anchor, element, scale }) {
+    modify({ position, startPosition, size, startSize, edges, anchor, ratio, element, scale }) {
       if (!start) return
       const sx = scale?.x ?? 1
       const sy = scale?.y ?? 1
@@ -193,7 +193,8 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
         const across = axis === 'x'
         const low = across ? edges?.left : edges?.top
         const high = across ? edges?.right : edges?.bottom
-        if (edges && !low && !high) continue
+        // The other side follows from the first that aligned.
+        if ((edges && !low && !high) || (ratio && onX.length)) continue
         const at = across ? left : top
         const length = across ? width : height
         // While resizing only the edge that is pulled can align.
