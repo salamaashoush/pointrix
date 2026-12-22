@@ -53,7 +53,7 @@
 - Bindings for barq, Solid and Svelte, and `v-dropzone` and `v-interactable` for Vue.
 - `onDragSettle`, `x`, `y`, `cancelled` and `input` on events, `preventClick`, `signal`, `trackpad` pinch, `Interactable.update()`.
 
-- One drop zone gets a drag, by `priority`, nesting and order. `overlap` functions with `closestCenter` and `closestCorners`, `DropEvent.reject()`, `data`, zones in iframes, and announcements for zones.
+- One drop zone gets a drag, by `priority`, nesting and order. `overlap` functions with `closestCenter`, `closestCorners`, `pointerDistance`, `pointerFirst` and `directionBiased`, `DropEvent.reject()`, `data`, zones in iframes, and announcements for zones.
 - `pointrix/overlay`: drag a copy in the top layer, with your own element and drop animation.
 - `Sortable`: `droppable`, `accept`, `swap`, `modifiers`, `overlay`, `easing`, `data` and `onSortStart`. A `Draggable` with `into: lists('name')`, from `pointrix/lists`, can be dropped into lists.
 - `render` for `Draggable` and `Resizable`, which shows the position or size without the library touching the element.

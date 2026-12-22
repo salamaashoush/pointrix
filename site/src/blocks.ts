@@ -2,11 +2,17 @@
 import {
   align,
   along,
+  closestCenter,
+  closestCorners,
+  directionBiased,
   distribute,
   draggable,
+  dropzone,
   group,
   guides,
   nativeDrop,
+  pointerDistance,
+  pointerFirst,
   resizable,
   rotatable,
   scene,
@@ -92,6 +98,27 @@ function maze(root: HTMLElement): void {
       stage.classList.toggle('won', y > stage.clientHeight * 0.76 && x > stage.clientWidth * 0.62)
     },
   })
+}
+
+function zones(root: HTMLElement): void {
+  const rules = { closestCenter, closestCorners, pointerDistance, pointerFirst, directionBiased }
+  const $ = html(
+    root,
+    `<div class="stage short spots"><i></i><i></i><i></i><i></i><div class="cube">Drag me</div></div>
+      <div class="choices" role="group" aria-label="Which zone gets it">${Object.keys(rules)
+        .map((name) => `<button type="button" aria-pressed="${name === 'closestCenter'}">${name}</button>`)
+        .join('')}</div>`,
+  )
+  const spots = Array.from(root.querySelectorAll('i'), (el) =>
+    dropzone(el, { overlap: closestCenter, hoverClass: 'on', aria: false }),
+  )
+  draggable($('.cube'), { bounds: 'parent', droppable: true })
+  const buttons = root.querySelectorAll('button')
+  for (const button of buttons)
+    button.addEventListener('click', () => {
+      for (const b of buttons) b.ariaPressed = String(b === button)
+      for (const spot of spots) spot.updateOptions({ overlap: rules[button.textContent as keyof typeof rules] })
+    })
 }
 
 function trail(root: HTMLElement): void {
@@ -333,6 +360,7 @@ export const BLOCKS = {
   sheet,
   curve,
   maze,
+  zones,
   trail,
   dial,
   panes,

@@ -161,3 +161,113 @@ test('a screen reader hears which zone it is', async ({ page }) => {
   await page.keyboard.press('Space')
   await expect(said).toHaveText('Dropped on Bin')
 })
+
+/** The zone that is entered last, or that takes the drop. */
+const chosen = async (page: Page) => (await log(page)).filter((l: string) => !l.startsWith('leave')).at(-1)
+
+test('pointerDistance goes by the pointer, and not by where the element is', async ({ page }) => {
+  await setup(
+    page,
+    `const o = { overlap: pointrix.pointerDistance }
+     zone('a', 300, 300, '', document.body, o); zone('b', 700, 300, '', document.body, o)
+     pointrix.draggable(box(0, 0, 'width:600px'), { droppable: true })`,
+  )
+  // Held at its right end, so its centre is nearer to a and the pointer to b.
+  await press(page, 580, 50, [640, 60])
+  expect(await chosen(page)).toBe('enter b')
+  await page.mouse.up()
+  expect(await chosen(page)).toBe('drop b')
+})
+
+test('pointerFirst takes what is under the pointer, then what is touched, then nothing', async ({ page }) => {
+  await setup(
+    page,
+    `const o = { overlap: pointrix.pointerFirst }
+     const outer = zone('outer', 300, 0, 'width:300px;height:300px', document.body, o)
+     zone('inner', 180, 100, '', outer, o)
+     zone('large', 300, 320, 'width:400px;height:200px', document.body, o)
+     pointrix.draggable(box(0, 0, 'width:200px;height:200px'), { droppable: true })`,
+  )
+  await press(page, 20, 20, [60, 20])
+  expect(await log(page)).toEqual([])
+  // Its right side reaches into the outer one, though the pointer does not.
+  await page.mouse.move(150, 20, { steps: 4 })
+  await frames(page)
+  expect(await chosen(page)).toBe('enter outer')
+  await page.mouse.move(530, 150, { steps: 4 })
+  await frames(page)
+  expect(await chosen(page)).toBe('enter inner')
+  // Touches the large one with most of it, but the pointer is in the outer one.
+  await page.mouse.move(320, 290, { steps: 4 })
+  await frames(page)
+  expect(await chosen(page)).toBe('enter outer')
+  await page.mouse.move(320, 340, { steps: 4 })
+  await page.mouse.up()
+  expect(await chosen(page)).toBe('drop large')
+})
+
+test('directionBiased picks what is ahead, also while resting and when let go of', async ({ page }) => {
+  await setup(
+    page,
+    `const o = { overlap: pointrix.directionBiased }
+     zone('left', 150, 0, '', document.body, o); zone('right', 500, 0, '', document.body, o)
+     zone('low', 300, 500, '', document.body, o)
+     pointrix.draggable(box(300, 0), { droppable: true })`,
+  )
+  // The left one is nearer all the time.
+  await press(page, 350, 50, [370, 50])
+  expect(await chosen(page)).toBe('enter right')
+  // A tremor is no change.
+  await page.mouse.move(368, 50)
+  await frames(page)
+  expect(await chosen(page)).toBe('enter right')
+  await page.mouse.move(350, 50, { steps: 4 })
+  await frames(page)
+  expect(await chosen(page)).toBe('enter left')
+  await page.mouse.move(350, 160, { steps: 4 })
+  await frames(page)
+  expect(await chosen(page)).toBe('enter low')
+  await page.mouse.up()
+  expect(await chosen(page)).toBe('drop low')
+})
+
+for (const rule of ['closestCenter', 'closestCorners', 'pointerDistance', 'directionBiased'])
+  test(`${rule} never picks a zone that is not displayed`, async ({ page }) => {
+    await setup(
+      page,
+      `const o = { overlap: pointrix.${rule} }
+       zone('hidden', 0, 0, 'display:none', document.body, o); zone('seen', 700, 0, '', document.body, o)
+       pointrix.draggable(box(0, 0), { droppable: true })`,
+    )
+    await press(page, 50, 50, [80, 50])
+    await page.mouse.up()
+    expect(await chosen(page)).toBe('drop seen')
+  })
+
+test('a flick that comes as a single move has a direction', async ({ page }) => {
+  await setup(
+    page,
+    `const o = { overlap: pointrix.directionBiased }
+     zone('left', 150, 0, '', document.body, o); zone('right', 500, 0, '', document.body, o)
+     pointrix.draggable(box(300, 0), { droppable: true })`,
+  )
+  await page.mouse.move(350, 50)
+  await page.mouse.down()
+  await page.mouse.move(370, 50)
+  await page.mouse.up()
+  expect(await chosen(page)).toBe('drop right')
+})
+
+test('a flick of a list item has a direction too', async ({ page }) => {
+  await setup(
+    page,
+    `const o = { overlap: pointrix.directionBiased }
+     zone('left', 150, 0, '', document.body, o); zone('right', 500, 0, '', document.body, o)
+     pointrix.sortable(list('ab', 'position:absolute;left:300px;top:0;width:100px'), { droppable: true, threshold: 0, holdDelay: 0 })`,
+  )
+  await page.mouse.move(350, 20)
+  await page.mouse.down()
+  await page.mouse.move(372, 20)
+  await page.mouse.up()
+  expect((await log(page)).filter((l: string) => l.startsWith('enter'))).toEqual(['enter right'])
+})

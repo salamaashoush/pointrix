@@ -1149,6 +1149,36 @@ pre.shiki {
   border: 3px solid #1f9d63;
   background: #1f9d6355;
 }
+.spots i {
+  position: absolute;
+  border: 2px dashed color-mix(in srgb, var(--text) 30%, transparent);
+  border-radius: 14px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.spots i:nth-of-type(1) {
+  inset: 8% 70% 52% 4%;
+}
+.spots i:nth-of-type(2) {
+  inset: 8% 4% 8% 62%;
+}
+/* Inside of the one before. */
+.spots i:nth-of-type(3) {
+  inset: 56% 8% 14% 74%;
+}
+.spots i:nth-of-type(4) {
+  inset: 66% 58% 8% 4%;
+}
+.spots i.on {
+  border-color: var(--cobalt);
+  background: color-mix(in srgb, var(--cobalt) 22%, transparent);
+}
+.spots .cube {
+  position: absolute;
+  left: calc(48% - 40px);
+  top: 30%;
+}
 .stage.dials {
   display: grid;
   place-items: center;
@@ -1235,6 +1265,10 @@ pre.shiki {
 }
 .demo > .choices {
   margin-top: 10px;
+}
+.demo .choices button[aria-pressed='true'] {
+  background: var(--cobalt);
+  color: #fff;
 }
 .demo .choices button:disabled {
   opacity: 0.45;
