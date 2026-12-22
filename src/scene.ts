@@ -38,6 +38,13 @@ export interface SceneOptions<T> {
   camera?: () => Camera
   /** Draw all of it. Called at most once a frame, in the same frame as what changed. */
   draw?: () => void
+  /**
+   * What an object is called. Each then has a button inside the canvas, which does not show but takes the focus.
+   * So it can be chosen and moved with the keyboard, and screen readers find it.
+   */
+  label?: (object: T) => string
+  /** An object got the focus, or null when that has left. Draw something around it. */
+  onFocus?: (object: T | null) => void
 }
 
 export const PLAIN: Camera = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
@@ -54,16 +61,51 @@ export function toDrawing(el: HTMLElement, camera: Camera, x: number, y: number)
 export class Scene<T extends object = object> {
   readonly element: HTMLElement
   _scene: SceneOptions<T>
-  /** Called before it is drawn, by what has to keep up with the objects. */
-  _watching = new Set<() => void>()
+  _buttons = new Map<T, HTMLButtonElement>()
   _draw = () => {
-    for (const look of this._watching) look()
+    this._name()
     this._scene.draw?.()
   }
 
   constructor(element: HTMLElement, options: SceneOptions<T>) {
     this.element = element
     this._scene = options
+    this._name()
+  }
+
+  /** Keep a button for every object, in drawing order. */
+  _name(): void {
+    const { label, onFocus } = this._scene
+    if (!label) return
+    const objects = this.objects
+    for (const [object, button] of this._buttons) {
+      if (objects.includes(object)) continue
+      button.remove()
+      this._buttons.delete(object)
+    }
+    let last: Element | null = null
+    for (const object of objects) {
+      let button = this._buttons.get(object)
+      if (!button) {
+        button = this.element.ownerDocument.createElement('button')
+        button.type = 'button'
+        button.addEventListener('focus', () => onFocus?.(object))
+        button.addEventListener('blur', () => onFocus?.(null))
+        this._buttons.set(object, button)
+      }
+      const name = label(object)
+      if (button.textContent !== name) button.textContent = name
+      // Only what is out of place is moved, as that takes the focus away.
+      const next: Element | null = last ? last.nextElementSibling : this.element.firstElementChild
+      if (next !== button) this.element.insertBefore(button, next)
+      last = button
+    }
+  }
+
+  /** The object whose button this is. */
+  _of(target: EventTarget | null): T | null {
+    for (const [object, button] of this._buttons) if (button === target) return object
+    return null
   }
 
   get camera(): Camera {
@@ -148,6 +190,13 @@ export class Scene<T extends object = object> {
   /** Something changed. It is drawn once, at the end of this frame. */
   redraw(): void {
     nextPaint(this._draw)
+  }
+
+  /** Take the buttons away. */
+  destroy(): void {
+    for (const button of this._buttons.values()) button.remove()
+    this._buttons.clear()
+    this._scene = { ...this._scene, label: undefined }
   }
 
   /** An object as `together` and others want it, which move things by their position. */

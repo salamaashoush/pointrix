@@ -77,6 +77,8 @@ export interface ResizeEvent extends InteractionEvent {
     bottom: boolean
     left: boolean
   }
+  /** Pulled past the opposite side, with `invert: 'reposition'`. */
+  flipped: { x: boolean; y: boolean }
 }
 
 interface Edges {
@@ -104,6 +106,7 @@ export class Resizable extends Pointrix {
   _space = new Space()
   _edges: Edges | null = null
   _ratio = 0
+  _flipped = { x: false, y: false }
   /** The cursor to give back when the pointer leaves the edge. */
   _idleCursor: string | null = null
   _hover: AbortController
@@ -283,6 +286,7 @@ export class Resizable extends Pointrix {
             height: parseFloat(style.height) || rect.height / scaleY,
           }
     this._startSize = size
+    this._flipped = { x: false, y: false }
     this._size = { ...size }
     const { modifiers, onResizeStart } = this._resize
     this._decide(e)
@@ -367,6 +371,7 @@ export class Resizable extends Pointrix {
     const flips = invert === 'reposition'
     const flipX = flips && width < 0
     const flipY = flips && height < 0
+    this._flipped = { x: flipX, y: flipY }
     if (flipX) width = -width
     if (flipY) height = -height
 
@@ -466,6 +471,7 @@ export class Resizable extends Pointrix {
     c.event = e
     runModifiers(modifiers, 'onEnd', c)
     if (revert) {
+      this._flipped = { x: false, y: false }
       Object.assign(size, this._startSize)
       Object.assign(place, this._from)
       if (render) this._write()
@@ -521,6 +527,7 @@ export class Resizable extends Pointrix {
     event.deltaWidth = this._size.width - this._startSize.width
     event.deltaHeight = this._size.height - this._startSize.height
     event.edges = { ...this._edges! }
+    event.flipped = this._flipped
     return event
   }
 

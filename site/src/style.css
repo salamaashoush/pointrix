@@ -1228,6 +1228,18 @@ pre.shiki {
   height: 19px;
   background: var(--link);
 }
+.stage.ruled {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.demo > .choices {
+  margin-top: 10px;
+}
+.demo .choices button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .window-of-rows {
   height: 340px;
   overflow: auto;
@@ -1321,8 +1333,7 @@ pre.shiki {
   height: 100%;
 }
 .demo .choices button {
-  min-height: 42px;
-  margin-top: 10px;
+  min-height: 44px;
   padding: 0 15px;
   border: 0;
   border-radius: 99px;

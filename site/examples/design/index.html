@@ -40,6 +40,10 @@
         <button type="button" data-do="duplicate">Duplicate</button>
         <button type="button" data-do="erase">Delete</button>
         <span class="gap"></span>
+        <button type="button" data-do="group" title="Group, Ctrl or Cmd G" disabled>Group</button>
+        <button type="button" data-do="ungroup" title="Ungroup, with Shift" disabled>Ungroup</button>
+        <button type="button" data-do="grid" aria-pressed="false">Grid</button>
+        <span class="gap"></span>
         <button type="button" data-do="out" aria-label="Zoom out">−</button>
         <output id="zoom">100%</output>
         <button type="button" data-do="in" aria-label="Zoom in">+</button>
@@ -126,9 +130,8 @@
       <div class="stage" id="stage"><div id="board"></div></div>
       <div id="lines" aria-hidden="true"></div>
       <p class="tips">
-        Drag around shapes to choose several. Scroll to pan, pinch or hold Ctrl to zoom, hold Space to grab the view.
-        Shift keeps proportions and turns in steps. Alt resizes from the centre, or from the pivot. Ctrl or Cmd does not
-        snap.
+        Drag around shapes to choose several, and group them. A double click goes into a group, Escape goes out. Shift
+        keeps proportions, Alt resizes from the centre, Ctrl or Cmd does not snap.
       </p>
     </main>
     <script type="module" src="/src/examples/design.ts"></script>

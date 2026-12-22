@@ -117,6 +117,25 @@
   top: 0;
   background: var(--color);
 }
+/* Outside of the group one is in. */
+.shape.apart {
+  opacity: 0.4;
+}
+.app .strip [aria-pressed='true'] {
+  background: var(--text);
+  color: var(--paper);
+}
+.strip button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.stage.lined {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+}
+.shape {
+  cursor: grab;
+}
 .shape.oval {
   border-radius: 50%;
 }
@@ -179,6 +198,8 @@
 }
 #layers li {
   padding: 8px 11px;
+  /* Deeper in groups, further in. */
+  margin-left: calc(var(--depth, 0) * 12px);
   margin-bottom: 3px;
   border-radius: 9px;
   background: var(--stage);

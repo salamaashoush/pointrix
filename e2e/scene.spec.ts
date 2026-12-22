@@ -53,6 +53,8 @@ const setup = (page: Page, scale = 1, shift = 0, css = '') =>
         objects: () => window.things,
         camera: () => ({ a: zoom, b: 0, c: 0, d: zoom, e: by, f: by }),
         draw: () => (window.draws++, window.log.push('draw')),
+        label: (t: any) => t.name,
+        onFocus: (t: any) => window.log.push(`focus ${t?.name ?? 'none'}`),
       })
       window.lines = []
       window.snap = true
@@ -72,8 +74,6 @@ const setup = (page: Page, scale = 1, shift = 0, css = '') =>
         onSelect: () => window.g?.refresh(),
       })
       window.drag = pointrix.canvasDrag(window.scene, {
-        label: (t: any) => t.name,
-        onFocus: (t: any) => window.log.push(`focus ${t?.name ?? 'none'}`),
         modifiers: [guides(), pointrix.together(() => window.sel.selected.map((t: any) => window.scene.mover(t)))],
         onDragMove: () => (window.log.push('move'), window.g.refresh()),
       })
@@ -236,7 +236,7 @@ test('has a button for each thing, which arrow keys move', async ({ page }) => {
   await frames(page)
   expect(await names()).toEqual(['b', 'c', 'd'])
   await expect(page.locator('canvas button', { hasText: 'b' })).toBeFocused()
-  await page.evaluate(() => window.drag.destroy())
+  await page.evaluate(() => window.scene.destroy())
   expect(await names()).toEqual([])
 })
 

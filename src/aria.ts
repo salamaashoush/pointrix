@@ -172,6 +172,19 @@ export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
   set(el, { 'aria-grabbed': grabbed })
 }
 
+/** Something that can be chosen. One with controls of its own cannot be a button, and only takes the focus. */
+export function setItemAttrs(el: HTMLElement, chosen: boolean): void {
+  if (!added.has(el)) {
+    const role = el.querySelector(FOCUSABLE) ? 'group' : 'button'
+    const attrs: Record<string, unknown> = { tabindex: 0, role }
+    for (const name in attrs) if (el.hasAttribute(name)) delete attrs[name]
+    added.set(el, [...Object.keys(attrs), 'aria-pressed'])
+    set(el, attrs)
+  }
+  if (el.getAttribute('role') === 'button') set(el, { 'aria-pressed': chosen })
+}
+
+export const clearItemAttrs = clear
 export const clearDraggableAttrs = clear
 
 /** @param host what the handle belongs to, and may have become draggable before it had one */

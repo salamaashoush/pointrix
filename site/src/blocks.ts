@@ -2,7 +2,6 @@
 import {
   align,
   along,
-  canvasDrag,
   distribute,
   draggable,
   group,
@@ -12,13 +11,13 @@ import {
   rotatable,
   scene,
   selectable,
+  snapGrid,
   solid,
   spring,
   stops,
-  together,
   virtualSortable,
+  when,
 } from 'pointrix'
-import type { Draggable } from 'pointrix'
 import { drawGuides } from './examples/lines'
 
 const html = (root: HTMLElement, source: string) => {
@@ -142,29 +141,51 @@ function together_(root: HTMLElement): void {
   const $ = html(
     root,
     `<div class="stage short several">${spots.map(([x, y], i) => `<div class="tile" aria-label="Tile ${i + 1}" style="left:${x}%;top:${y}%;background:var(--${COLORS[i]})"></div>`).join('')}
-      <div class="around">${['top left', 'top right', 'bottom right', 'bottom left'].map((c) => `<span class="grip ${c}" aria-label="${c}"></span>`).join('')}<span class="turner" aria-label="Turn"></span></div></div>`,
+      <div class="around">${['top left', 'top right', 'bottom right', 'bottom left'].map((c) => `<span class="grip ${c}" aria-label="${c}"></span>`).join('')}<span class="turner" aria-label="Turn"></span></div></div>
+      <div class="choices"><button type="button" data-group="on">Group</button><button type="button" data-group="off">Ungroup</button><label><input type="checkbox"><span>Grid</span></label></div>`,
   )
   const tiles = [...root.querySelectorAll<HTMLElement>('.tile')]
   // They get a height of their own, as their shape follows from the width until then.
   for (const t of tiles) Object.assign(t.style, { width: `${t.offsetWidth}px`, height: `${t.offsetHeight}px` })
-  const selection = selectable($('.stage'), { items: '.tile', ignoreFrom: '.around', onSelect: () => frame.refresh() })
-  const frame = group($('.around'), {
-    items: () => selection.selected,
-    drag: false,
+  // Which group a tile is in. A real app keeps this with its data.
+  const groups = new Map<unknown, string>([
+    [tiles[1], 'first'],
+    [tiles[2], 'first'],
+  ])
+  let made = 0
+  const selection = selectable($('.stage'), {
+    items: '.tile',
+    parent: (it) => groups.get(it),
+    onSelect() {
+      $<HTMLButtonElement>('[data-group=on]').disabled = selection.units.length < 2
+      $<HTMLButtonElement>('[data-group=off]').disabled = !selection.units.some((u) => typeof u === 'string')
+    },
+  })
+  const grid = $<HTMLInputElement>('[type=checkbox]')
+  const snap = () => [when(() => grid.checked, snapGrid({ x: 20, y: 20 }))]
+  group($('.around'), {
+    selection,
+    minItem: 24,
+    drag: { modifiers: snap() },
     resize: {
       edges: { top: '.top', right: '.right', bottom: '.bottom', left: '.left' },
-      minWidth: 30,
-      minHeight: 30,
+      invert: 'reposition',
       aspectRatio: (e) => e.shiftKey && 'preserve',
+      modifiers: snap(),
     },
     rotate: { handle: '.turner' },
   })
-  const drags = new Map<HTMLElement, Draggable>()
-  for (const el of tiles) {
-    const others = () => selection.selected.filter((o) => o !== el).map((o) => drags.get(o)!)
-    drags.set(el, draggable(el, { modifiers: [together(others)], onDragMove: () => frame.refresh() }))
-  }
-  selection.select(tiles.slice(1, 4))
+  grid.addEventListener('change', () => $('.stage').classList.toggle('ruled', grid.checked))
+  $('[data-group=on]').addEventListener('click', () => {
+    const id = `group ${++made}`
+    for (const unit of selection.units) groups.set(unit, id)
+    selection.refresh()
+  })
+  $('[data-group=off]').addEventListener('click', () => {
+    for (const id of selection.units) for (const [it, up] of groups) if (up === id) groups.delete(it)
+    selection.refresh()
+  })
+  selection.select(tiles.slice(1, 3))
 }
 
 function rows(root: HTMLElement): void {
@@ -281,29 +302,15 @@ function drawing(root: HTMLElement): void {
       context.fill()
     }
   }
-  const drawn = scene<Shape>(canvas, { objects: () => shapes, draw })
-  const selection = selectable<Shape>($('.stage'), {
-    items: drawn,
-    ignoreFrom: '.handles',
-    onSelect: () => frame.refresh(),
-  })
-  const others = () => shapes.filter((s) => !selection.selected.includes(s)).map((s) => drawn.rect(s))
-  const snap = () => guides({ targets: others, onChange: drawGuides($('.marks')) })
-  canvasDrag(drawn, {
-    label: (s) => s.name,
-    onFocus: (s) => s && selection.select([s]),
-    modifiers: [snap(), together(() => selection.selected.map((s) => drawn.mover(s)))],
-    onDragMove: () => frame.refresh(),
-    onDragEnd: () => frame.refresh(),
-  })
+  const drawn = scene<Shape>(canvas, { objects: () => shapes, draw, label: (s) => s.name })
+  const selection = selectable<Shape>($('.stage'), { items: drawn })
+  const snap = () => guides({ targets: () => selection.others, onChange: drawGuides($('.marks')) })
   const frame = group<Shape>($('.handles'), {
-    items: () => selection.selected,
-    scene: drawn,
-    drag: false,
+    selection,
+    minItem: 16,
+    drag: { modifiers: [snap()] },
     resize: {
       edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
-      minWidth: 20,
-      minHeight: 20,
       aspectRatio: (e) => e.shiftKey && 'preserve',
       fromPivot: (e) => e.altKey || 'across',
       modifiers: [snap()],

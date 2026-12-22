@@ -602,6 +602,13 @@ export class Pointrix {
     if (this._pointers.some((p) => p.id === e.pointerId) || this._addPointer(e)) this._start(e)
   }
 
+  /** Take a pointer that was pressed somewhere else as if it had been here, with the threshold and all. */
+  _adopt(e: PointerEvent): boolean {
+    if (this._active || !this._accepts(e)) return false
+    claimed.add(e)
+    return this._addPointer(e)
+  }
+
   /**
    * Pick the element up without a pointer, at its centre. Together with
    * `moveBy`, `release` and `cancel` this lets anything drive it: keys, a

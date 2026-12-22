@@ -99,6 +99,8 @@ test('the list beside the code says what it would save', async ({ page }) => {
 })
 
 test('the options change the code and the movement', async ({ page }) => {
+  // Cards move a little as they come into view, and a click could miss.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('')
   const demo = page.locator('[data-demo=drag]')
   await demo.getByRole('radio', { name: 'Grid' }).check({ force: true })
@@ -305,6 +307,7 @@ test.describe('building blocks', () => {
     // All three start at the left side of the first now, so the frame is as wide as the widest.
     expect((await box()).width).toBeLessThan(before.width / 2)
     await demo.locator('canvas button', { hasText: 'Pink disc' }).focus()
+    await page.keyboard.press('Space')
     const disc = await box()
     expect(Math.round(disc.width)).toBe(70)
     await page.keyboard.press('ArrowDown')

@@ -31,7 +31,7 @@ export { viewport, Viewport } from './viewport'
 export type { View, ViewportOptions } from './viewport'
 
 export { selectable, Selectable } from './select'
-export type { SelectOptions } from './select'
+export type { SelectOptions, Unit } from './select'
 
 export { canvasDrag, CanvasDrag } from './canvas'
 export type { CanvasDragEvent, CanvasDragOptions, SceneDragOptions } from './canvas'

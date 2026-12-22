@@ -23,30 +23,21 @@ Objects with `x`, `y`, `width`, `height` and maybe `angle` need no more than tha
 <!-- demo: drawing -->
 
 ```ts
-import { canvasDrag, scene } from 'pointrix/canvas'
+import { scene } from 'pointrix/canvas'
 import { group } from 'pointrix/group'
-import { guides, together } from 'pointrix/modifiers'
+import { guides } from 'pointrix/modifiers'
 import { selectable } from 'pointrix/select'
 
-const selection = selectable('#stage', {
-  items: drawing,
-  ignoreFrom: '.frame',
-  onSelect: () => frame.refresh(),
-})
-
-canvasDrag(drawing, {
+const drawing = scene('canvas', {
+  objects: () => shapes,
+  draw: () => paint(shapes),
   label: (shape) => shape.name,
-  modifiers: [
-    guides({ targets: () => others().map((s) => drawing.rect(s)), onChange: drawLines }),
-    together(() => selection.selected.map((s) => drawing.mover(s))),
-  ],
-  onDragMove: () => frame.refresh(),
 })
+const selection = selectable('#stage', { items: drawing })
 
-const frame = group('.frame', {
-  scene: drawing,
-  items: () => selection.selected,
-  drag: false,
+group('.frame', {
+  selection,
+  drag: { modifiers: [guides({ targets: () => selection.others, onChange: drawLines })] },
   resize: { edges: { right: '.corner', bottom: '.corner' } },
   rotate: { handle: '.knob' },
 })
@@ -62,6 +53,8 @@ The frame with its handles is an element that lies over the canvas. So handles a
 | `hit`     | `(object, point) => boolean` | inside its box              | Whether a point is on it                                                     |
 | `place`   | `(object, box) => void`      | written into the object     | Take over a new place                                                        |
 | `camera`  | `() => { a, b, c, d, e, f }` | your coordinates are pixels | From your coordinates to pixels of the canvas. A `DOMMatrix` will do.        |
+| `label`   | `(object) => string`         |                             | What an object is called, for keys and screen readers                        |
+| `onFocus` | `(object \| null) => void`   |                             | An object got the focus, or it has left                                      |
 
 `drawing.at(clientX, clientY)` is what is at a point of the window, `toScene(clientX, clientY)` that point in your coordinates, and `rect(object)` where one is on the screen. After a change of your own call `redraw()`.
 
@@ -93,8 +86,6 @@ When `pick` finds nothing, the pointer is left to whatever else is there, such a
 | `pick`                                  | `(point, event) => object \| null` | What is at a point of your coordinates. Not with a scene.                           |
 | `place`                                 | `(position, object) => void`       | Its new position, to write down. Momentum comes through here too. Not with a scene. |
 | `camera`                                | `() => { a, b, c, d, e, f }`       | As above. Not with a scene.                                                         |
-| `label`                                 | `(object) => string`               | What an object is called, for keys and screen readers. Only with a scene.           |
-| `onFocus`                               | `(object \| null) => void`         | An object got the focus, or it has left                                             |
 | `bounds`                                | `{left?, top?, right?, bottom?}`   | Where a position has to stay                                                        |
 | `axis`, `grid`, `momentum`, `modifiers` |                                    | As for a [draggable](draggable.md), in your coordinates                             |
 
@@ -117,7 +108,7 @@ With perspective a pixel is worth more in the distance, and no matrix says that.
 
 ## Keys and screen readers
 
-With `label`, each object gets a button inside the canvas. It does not show, but it takes the focus and is read out. Arrow keys move the object, by 10 or one cell of the `grid`, and by 50 with Shift. Draw something around the one that `onFocus` tells of.
+With `label`, each object of a scene gets a button inside the canvas. It does not show, but it takes the focus and is read out. Space or Enter chooses the object, and arrow keys move what is chosen, by 10, or by 50 with Shift. With `canvasDrag` they move the object that has the focus. Draw something around the one that `onFocus` tells of.
 
 Without a scene, make those buttons yourself, and use `grab`:
 

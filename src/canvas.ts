@@ -23,13 +23,6 @@ export type SceneDragOptions<T> = Omit<CanvasDragOptions<T & Point>, 'pick' | 'p
   onDragMove?: (event: CanvasDragEvent<T>) => void
   onDragEnd?: (event: CanvasDragEvent<T>) => void
   onDragSettle?: (position: Point, object: T) => void
-  /**
-   * What an object is called. Each then has a button inside the canvas, which does not show but takes the focus:
-   * arrow keys move the object, further with Shift, and screen readers find it.
-   */
-  label?: (object: T) => string
-  /** An object got the focus, or null when that has left. Draw something around it. */
-  onFocus?: (object: T | null) => void
 }
 type OwnEvents = 'onDragStart' | 'onDragMove' | 'onDragEnd' | 'onDragSettle'
 
@@ -87,7 +80,7 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   _moved_to!: PointerEvent
   /** Where the objects are, if someone keeps that. */
   _scene: Scene<T> | undefined
-  _buttons = new Map<T, HTMLButtonElement>()
+  _named: AbortController | undefined
 
   constructor(on: HTMLElement | Scene<T>, own: CanvasDragOptions<T> | SceneDragOptions<T>) {
     const from = on instanceof Scene ? on : undefined
@@ -121,10 +114,13 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
     space._camera = () => this._canvas.camera?.() ?? PLAIN
     this._space = space
     this._setCursor('idle')
-    if (from && (own as SceneDragOptions<T>).label) {
-      from._watching.add(this._name)
-      this._name()
-    }
+    if (from)
+      this._named = listen(canvas, {
+        keydown: (e) => {
+          const object = from._of(e.target)
+          if (object) this._nudge(e, object)
+        },
+      })
     this._hover = listen(canvas, {
       pointermove: (e) => {
         if (e.buttons || this._active) return
@@ -136,35 +132,6 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
         this._moved_to = e
       },
     })
-  }
-
-  /** Keep a button for every object, in drawing order. */
-  _name = (): void => {
-    const { label, onFocus } = this._canvas as unknown as SceneDragOptions<T>
-    const objects = this._scene!.objects
-    for (const [object, button] of this._buttons) {
-      if (objects.includes(object)) continue
-      button.remove()
-      this._buttons.delete(object)
-    }
-    let last: Element | null = null
-    for (const object of objects) {
-      let button = this._buttons.get(object)
-      if (!button) {
-        button = this._element.ownerDocument.createElement('button')
-        button.type = 'button'
-        button.addEventListener('focus', () => onFocus?.(object))
-        button.addEventListener('blur', () => onFocus?.(null))
-        button.addEventListener('keydown', (e) => this._nudge(e, object))
-        this._buttons.set(object, button)
-      }
-      const name = label!(object)
-      if (button.textContent !== name) button.textContent = name
-      // Only what is out of place is moved, as that takes the focus away.
-      const next: Element | null = last ? last.nextElementSibling : this._element.firstElementChild
-      if (next !== button) this._element.insertBefore(button, next)
-      last = button
-    }
   }
 
   _nudge(e: KeyboardEvent, object: T): void {
@@ -257,8 +224,7 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   destroy(): void {
     super.destroy()
     this._hover.abort()
-    this._scene?._watching.delete(this._name)
-    for (const button of this._buttons.values()) button.remove()
+    this._named?.abort()
     if (this._hovered) cancelAnimationFrame(this._hovered)
   }
 }

@@ -32,6 +32,8 @@ Clamp position within bounds. `bounds` accepts `'parent'`, `'window'`, a selecto
 
 Snap to a regular grid cell.
 
+When something is resized, the side that is pulled goes to the grid, and what stays in place stays. Turned things grow in steps of the grid instead. Put it before `guides`, which then win when a line is near.
+
 ### `snapTargets({ targets, range?, relativePoints?, coordinateMode? })`
 
 Snap to arbitrary target positions with pivot support. Targets: `{x?, y?, range?}[]`, or functions `(x, y, context)` that return one. Pivot presets: `'top-left'`, `'top'`, `'top-right'`, `'left'`, `'center'`, `'right'`, `'bottom-left'`, `'bottom'`, `'bottom-right'`, or `{x, y}` in 0-1 ratios.
@@ -81,7 +83,7 @@ nes).
 
 ### `together(others)`
 
-Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-them-together).
+Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-resize-and-turn-them).
 
 ### `along({ path, onProgress? })`
 

@@ -150,6 +150,54 @@ test.describe('design tool', () => {
     await expect(page.locator('#pivot')).toHaveAttribute('aria-pressed', 'false')
   })
 
+  test('groups stay together, open with a double click, and are undone', async ({ page }) => {
+    const [ball, card, words] = [5, 6, 3].map((i) => shape(page, i))
+    const on = async () => await page.locator('.shape.selected').count()
+    await ball.click()
+    await expect(page.getByRole('button', { name: 'Group', exact: true })).toBeDisabled()
+    await card.click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Control+g')
+    await words.click({ modifiers: ['Shift'] })
+    await page.keyboard.press('Control+g')
+    // Grouping changes the order of the layers, so they are found by what they are from here on.
+    const [round, square] = [page.locator('.shape.oval').last(), page.locator('.shape.box').last()]
+    await page.mouse.click(1250, 760)
+    expect(await on()).toBe(0)
+    await round.click()
+    expect(await on()).toBe(3)
+    const gap = async () => {
+      const [a, b] = [(await round.boundingBox())!, (await square.boundingBox())!]
+      return [b.x - a.x, b.y - a.y].map(Math.round)
+    }
+    const before = await gap()
+    await page.getByRole('button', { name: 'Grid' }).click()
+    const [x, y] = await middle(square)
+    await pull(page, [x, y], [x + 47, y + 71])
+    expect(await gap()).toEqual(before)
+    await round.dblclick()
+    expect(await on()).toBe(2)
+    await round.dblclick()
+    expect(await on()).toBe(1)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    expect(await on()).toBe(3)
+    await page.keyboard.press('Control+Shift+g')
+    await page.mouse.click(1250, 760)
+    await round.click()
+    expect(await on()).toBe(2)
+    await page.keyboard.press('Control+z')
+    await page.mouse.click(1250, 760)
+    await round.click()
+    expect(await on()).toBe(3)
+    // A copy is a group of its own.
+    await page.keyboard.press('Control+d')
+    await expect(page.locator('.shape')).toHaveCount(10)
+    expect(await on()).toBe(3)
+    await page.mouse.click(1250, 760)
+    await page.locator('.shape.oval').last().click()
+    expect(await on()).toBe(3)
+  })
+
   test('lines up and spreads out several, and undoes it', async ({ page }) => {
     const all = [5, 6, 2].map((i) => shape(page, i))
     await expect(page.locator('#arrange')).toBeHidden()

@@ -16,25 +16,52 @@ export class SnapGridModifier implements Modifier {
   }
 
   modify(context: ModifierContext): void {
-    const { x: gridX, y: gridY, offset, limits } = this.options
-    const ox = offset?.x ?? 0
-    const oy = offset?.y ?? 0
-
-    let x = Math.round((context.position.x - ox) / gridX) * gridX + ox
-    let y = Math.round((context.position.y - oy) / gridY) * gridY + oy
-
-    if (limits) {
-      if (limits.left !== undefined) x = Math.max(x, limits.left)
-      if (limits.right !== undefined) x = Math.min(x, limits.right)
-      if (limits.top !== undefined) y = Math.max(y, limits.top)
-      if (limits.bottom !== undefined) y = Math.min(y, limits.bottom)
+    const { offset, limits } = this.options
+    const { position, only } = context
+    if (context.edges && context.size) {
+      this.resize(context)
+      return
     }
+    for (const k of ['x', 'y'] as const) {
+      if (only && only !== k) continue
+      const from = offset?.[k] ?? 0
+      let at = Math.round((position[k] - from) / this.options[k]) * this.options[k] + from
+      if (limits) {
+        at = Math.max(at, (k === 'x' ? limits.left : limits.top) ?? -Infinity)
+        at = Math.min(at, (k === 'x' ? limits.right : limits.bottom) ?? Infinity)
+      }
+      position[k] = at
+    }
+  }
 
-    context.position.x = x
-    context.position.y = y
+  /** The side that is pulled goes to the nearest line. Something turned has no side along the grid, so its size does. */
+  private resize({ position, size, edges, anchor, ratio, turn }: ModifierContext): void {
+    const turned = !!turn && Math.abs(turn.b) + Math.abs(turn.c) > 1e-6
+    for (const k of ['x', 'y'] as const) {
+      const [low, high] = k === 'x' ? [edges!.left, edges!.right] : [edges!.top, edges!.bottom]
+      if (!low && !high) continue
+      const length = k === 'x' ? 'width' : 'height'
+      const step = this.options[k]
+      if (turned) {
+        size![length] = Math.max(step, Math.round(size![length] / step) * step)
+        if (ratio) return
+        continue
+      }
+      const from = this.options.offset?.[k] ?? 0
+      const share = low ? 0 : 1
+      const still = anchor?.[k] ?? 1 - share
+      const at = position[k] + size![length] * share
+      const grown = (Math.round((at - from) / step) * step + from - at) / (share - still)
+      if (!Number.isFinite(grown) || size![length] + grown <= 0) continue
+      position[k] -= still * grown
+      size![length] += grown
+      // The other side follows from this one.
+      if (ratio) return
+    }
   }
 }
 
+/** Lines at equal distances. A box that is moved goes there with its corner, and one that is resized with the side that is pulled. */
 export function snapGrid(options: SnapGridOptions): SnapGridModifier {
   return new SnapGridModifier(options)
 }
