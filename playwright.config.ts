@@ -6,6 +6,9 @@ import { defineConfig, devices } from '@playwright/test'
 // runtime and adding measurement variance to functional test reports.
 const IS_BENCH = process.env.BENCH === '1'
 
+// Long random runs that a phone's viewport adds nothing to.
+const ONCE_PER_ENGINE = /(browser-bench|model|more|fuzz)\.spec\.ts/
+
 export default defineConfig({
   testDir: './e2e',
   timeout: IS_BENCH ? 60_000 : 10_000,
@@ -14,7 +17,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // Benches: one worker, no retries — results must be deterministic.
   retries: IS_BENCH ? 0 : process.env.CI ? 2 : 0,
-  workers: IS_BENCH ? 1 : process.env.CI ? 1 : undefined,
+  workers: IS_BENCH ? 1 : process.env.CI ? '100%' : undefined,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: 'http://localhost:5173',
@@ -51,12 +54,12 @@ export default defineConfig({
         },
         {
           name: 'mobile-chrome',
-          testIgnore: /browser-bench\.spec\.ts/,
+          testIgnore: ONCE_PER_ENGINE,
           use: { ...devices['Pixel 5'] },
         },
         {
           name: 'mobile-safari',
-          testIgnore: /browser-bench\.spec\.ts/,
+          testIgnore: ONCE_PER_ENGINE,
           use: { ...devices['iPhone 12'] },
         },
       ],

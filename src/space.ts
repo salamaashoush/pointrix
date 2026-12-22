@@ -8,9 +8,28 @@ export interface Placement extends Point {
   rest: string
 }
 
-/** Split a computed `transform` into its translation and everything else. */
+function computedTransform(el: HTMLElement): string {
+  const { transform } = getComputedStyle(el)
+  const list = (el as unknown as SVGGraphicsElement).transform?.baseVal
+  if (transform !== 'none' || !list) return transform
+  // Safari leaves the `transform` attribute of SVG elements out of the computed style.
+  let m = new DOMMatrix()
+  for (let i = 0; i < list.numberOfItems; i++) m = m.multiply(DOMMatrix.fromMatrix(list.getItem(i).matrix))
+  return `${m}`
+}
+
+/** Split the element's `transform` into its translation and everything else. */
 export function readPlacement(el: HTMLElement, out: Placement): Placement {
-  const [, name, args] = /^(\w+)\((.+?)\)/.exec(getComputedStyle(el).transform) ?? []
+  // What writePlacement wrote needs no rounding trip through a matrix, which cannot tell a
+  // translation from a perspective and which Firefox multiplies by CSS zoom.
+  const own = /^translate3d\((\S+)px, (\S+)px, 0(?:px)?\)(.*)/.exec(el.style.transform)
+  if (own && !el.getAnimations?.().length) {
+    out.x = +own[1]
+    out.y = +own[2]
+    out.rest = own[3]
+    return out
+  }
+  const [, name, args] = /^(\w+)\((.+?)\)/.exec(computedTransform(el)) ?? []
   const n = args ? args.split(',').map(parseFloat) : []
   // Engines without layout echo an authored translate back instead of a matrix.
   const at = name === 'matrix' ? 4 : name === 'matrix3d' ? 12 : 0
@@ -31,14 +50,56 @@ function centre(el: HTMLElement): Point {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
 }
 
-/** Left and up: the other way could widen the page for a moment, which phones answer by zooming. */
-const PROBE = -1000
-const round = (n: number) => Math.round((n / PROBE) * 1e4) / 1e4
+const set = (value: string, css: (v: string) => string) => (value && value !== 'none' ? css(value) : '')
+
+/** An angle, or one with an axis before it: `45deg`, `x 45deg` or `0 1 1 45deg`. */
+function rotation(rotate: string): string {
+  const parts = rotate.split(' ')
+  return `rotate${parts[3] ? `3d(${parts}` : parts[1] ? parts.join('(') : `(${rotate}`})`
+}
+
+/** Whatever scales, rotates or zooms the pixels of the element's `transform`, in any ancestor. */
+function toScreen(el: Element): DOMMatrix {
+  let m = new DOMMatrix()
+  for (let node: Element | undefined = el; node;) {
+    if (node !== el && 'getScreenCTM' in node)
+      return DOMMatrix.fromMatrix((node as SVGGraphicsElement).getScreenCTM()!).multiply(m)
+    const { display, rotate, scale, transform } = getComputedStyle(node)
+    // These have no box of their own to transform.
+    if (display !== 'inline' && display !== 'contents')
+      m = new DOMMatrix(
+        set(rotate, rotation) +
+          set(scale, (v) => ` scale(${v.split(' ', 2)})`) +
+          (node === el ? '' : set(transform, (v) => ` ${v}`)),
+      ).multiply(m)
+    // What transforms the ancestors does not reach the top layer.
+    // `:is()` forgives engines that do not know one of these.
+    if (node.matches(':is(:modal, :popover-open, :fullscreen)')) break
+    node = node.assignedSlot ?? node.parentElement ?? (node.getRootNode() as ShadowRoot).host
+  }
+  return m.scale((el as { currentCSSZoom?: number }).currentCSSZoom)
+}
 
 /**
- * The coordinate space an element moves in, for one interaction. It is
- * measured by nudging the element, so it covers whatever scales, rotates or
- * zooms it, in any ancestor.
+ * Keep the page's own transitions from trailing behind the pointer. Returns
+ * what gives them back.
+ */
+export function steady(el: HTMLElement): () => void {
+  const { style } = el
+  const { transitionProperty } = style
+  // Swapped for a name that matches nothing, so the other transitions keep their durations.
+  const now = getComputedStyle(el).transitionProperty ?? ''
+  style.transitionProperty = now.replace(/\b(all|transform|width|height)\b/g, '--still')
+  return () => {
+    // Without this, the last movement would still turn into a transition.
+    void getComputedStyle(el).transform
+    style.transitionProperty = transitionProperty
+  }
+}
+
+/**
+ * The coordinate space an element moves in, for one interaction. Read from
+ * styles, because nudging the element to measure it can scroll or widen the page.
  */
 export class Space {
   scaleX = 1
@@ -49,6 +110,9 @@ export class Space {
   _d = 1
   _scrolled = { x: 0, y: 0 }
   _listener: AbortController | undefined
+  /** Snapping scrollers, with the inline style to give back. */
+  _snapping: Array<[HTMLElement, string]> = []
+  _unsteady: (() => void) | undefined
 
   /**
    * @param onScroll called when scrolling carried the element away from the pointer
@@ -57,25 +121,22 @@ export class Space {
   capture(el: HTMLElement, place: Placement, onScroll?: () => void, travelled?: () => Point): void {
     this.release()
     this._scrolled = { x: 0, y: 0 }
-    const { x, y } = place
-    const { transition } = el.style
-    const probe = (dx: number, dy: number) => {
-      place.x = x + dx
-      place.y = y + dy
-      writePlacement(el, place)
-      return centre(el)
+    this._unsteady = steady(el)
+    // Caught in a transition of its own, the element stays where it is on screen.
+    writePlacement(el, place)
+    // One snapped to the element scrolls after it when it moves, and so holds it in place.
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if ((getComputedStyle(p).scrollSnapType || 'none') === 'none') continue
+      this._snapping.push([p, p.style.scrollSnapType])
+      p.style.scrollSnapType = 'none'
     }
-    el.style.transition = 'none'
-    const right = probe(PROBE, 0)
-    const down = probe(0, PROBE)
-    const start = probe(0, 0)
-    el.style.transition = transition
-
-    this._a = round(right.x - start.x)
-    this._b = round(right.y - start.y)
-    this._c = round(down.x - start.x)
-    this._d = round(down.y - start.y)
-    // Nothing moved: no layout, as in jsdom, or a parent scaled to nothing.
+    // Engines without layout have no matrices either.
+    const m = globalThis.DOMMatrix && toScreen(el)
+    this._a = m?.a ?? 1
+    this._b = m?.b ?? 0
+    this._c = m?.c ?? 0
+    this._d = m?.d ?? 1
+    // A parent scaled to nothing.
     if (this._a * this._d === this._b * this._c) {
       this._a = this._d = 1
       this._b = this._c = 0
@@ -84,6 +145,7 @@ export class Space {
     this.scaleY = Math.hypot(this._c, this._d)
 
     if (!onScroll) return
+    const start = centre(el)
     this.follow = () => {
       const now = centre(el)
       const own = travelled!()
@@ -103,6 +165,10 @@ export class Space {
 
   release(): void {
     this._listener?.abort()
+    for (const [p, type] of this._snapping) p.style.scrollSnapType = type
+    this._snapping.length = 0
+    this._unsteady?.()
+    this._unsteady = undefined
   }
 
   _invert(dx: number, dy: number): Point {

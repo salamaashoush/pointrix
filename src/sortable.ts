@@ -4,7 +4,7 @@ import { Pointrix, styleSurface } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
 import { prefersReducedMotion } from './types'
 import type { ModifierContext, Point } from './types'
-import { arrow, clamp, find, inHandle, isGrip, listen, stop } from './dom'
+import { arrow, clamp, find, inHandle, isGrip, listen, mark, safely, stop } from './dom'
 import { Space, readPlacement, writePlacement } from './space'
 import type { Placement } from './space'
 import { autoScroll } from './modifiers/auto-scroll'
@@ -108,28 +108,39 @@ const PLACEHOLDER = 'sortable-placeholder'
 const EASE = 'cubic-bezier(0.25, 1, 0.5, 1)'
 
 const groups = new Map<string, Set<Sortable>>()
+/** The list that styled an item last. Items can move between lists without telling us. */
+const owners = new WeakMap<HTMLElement, Sortable>()
 
 /** Everything that exists only while an item is being moved. */
 interface Sort {
   item: HTMLElement
+  /** Places among `items`, which leaves out hidden ones. */
   from: number
   to: number
   items: HTMLElement[]
   rects: DOMRect[]
+  middles: Point[]
+  /** Inline styles to give back. */
+  saved: Map<HTMLElement, Partial<CSSStyleDeclaration>>
   /** The transform each item was last given, so only the ones that change are written. */
   shifts: string[]
   /** Items run right to left, or bottom to top. */
   reversed: boolean
   keyboard: boolean
-  position: string
   target: Sortable | null
   targetIndex: number
-  /** Rects of the containers this item can also go to. */
+  /** Rects of the containers this item can go to, its own among them. */
   containers: Map<Sortable, DOMRect>
+  /** Items of the grid the item is over, as they were before it came, and where that grid was. */
+  slots?: { grid: Sortable; items: HTMLElement[]; middles: Point[]; x: number; y: number }
   stopWatching?: AbortController
 }
 
 const middle = (r: DOMRect): Point => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+/** Our own placeholder came or went, which changes no item. */
+const onlyPlaceholder = (r: MutationRecord) =>
+  [...r.addedNodes, ...r.removedNodes].every((n) => (n as Element).className === PLACEHOLDER)
+const sized = (r: DOMRect) => r.width || r.height
 const gapOf = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
 
 /** One pointer engine on the container serves every item, so long lists cost no more than short ones. */
@@ -137,15 +148,20 @@ export class Sortable extends Pointrix {
   readonly container: HTMLElement
   _sort: Sort | null = null
   _list: SortableOptions
-  _known = new Set<HTMLElement>()
+  /** Every item and the index it was last given. */
+  _known = new Map<HTMLElement, number>()
+  _size = 0
   _itemsCache: HTMLElement[] | null = null
   _pressed: HTMLElement | null = null
   _placeholder: HTMLElement | null = null
   _settling: (() => void) | undefined
+  /** Options that wait for the end of the sort. */
+  _pending: Partial<SortableOptions> | undefined
   _keys: AbortController
   _watcher: MutationObserver
   _space = new Space()
   _place: Placement = { x: 0, y: 0, rest: '' }
+  _origin: Point = { x: 0, y: 0 }
   _scroller: AutoScrollModifier | null = null
   _context = {} as ModifierContext
 
@@ -160,10 +176,21 @@ export class Sortable extends Pointrix {
 
     this._keys = listen(container, {
       keydown: (e) => this._keyDown(e),
-      focusout: () => this._sort?.keyboard && this._drop(false),
+      // Later, because Chrome says so in the middle of removing an element.
+      focusout: () => {
+        const s = this._sort
+        if (s?.keyboard) queueMicrotask(() => this._sort === s && this._drop(false))
+      },
     })
     // Frameworks add and remove items without telling us.
-    this._watcher = new MutationObserver(() => this._sort || this.refresh())
+    this._watcher = new MutationObserver((records) => {
+      if (records.every(onlyPlaceholder)) return
+      if (!this._sort) this.refresh()
+      else {
+        this._itemsCache = null
+        if (!this.getItems().includes(this._sort.item)) this.cancel()
+      }
+    })
     this._observe()
     this.refresh()
   }
@@ -206,23 +233,40 @@ export class Sortable extends Pointrix {
 
   /** Re-scan the items. Changes to the container's children are picked up without it. */
   refresh(): void {
+    this._watcher.takeRecords()
     this._itemsCache = null
     const items = this.getItems()
-    const gone = new Set(this._known)
+    const { length } = items
+    const resized = this._size !== length
+    this._size = length
     items.forEach((el, i) => {
-      const isNew = !gone.delete(el)
+      const was = this._known.get(el)
+      const isNew = was === undefined
+      if (was !== i) this._known.set(el, i)
       if (isNew) {
-        this._known.add(el)
+        owners.set(el, this)
         styleSurface(el, this._list.touchAction)
         if (!this._list.handle) el.style.cursor = 'grab'
       }
-      if (this._aria) setSortableItemAttrs(el, i, items.length, isNew)
+      if (this._aria && (resized || was !== i))
+        setSortableItemAttrs(
+          el,
+          i,
+          length,
+          isNew,
+          isNew && this._list.keyboard !== false && isGrip(el, el, this._list.handle),
+        )
     })
-    for (const el of gone) this._forget(el)
+    if (this._known.size === length) return
+    const kept = new Set(items)
+    for (const el of this._known.keys()) if (!kept.has(el)) this._forget(el)
   }
 
   _forget(el: HTMLElement): void {
     this._known.delete(el)
+    // Already set up by the list it moved to.
+    if (owners.get(el) !== this) return
+    owners.delete(el)
     styleSurface(el)
     el.style.cursor = ''
     if (this._aria) clearSortableItemAttrs(el)
@@ -240,14 +284,29 @@ export class Sortable extends Pointrix {
     return !!this._pressed && inHandle(e.target as Element, this._pressed, this._list.handle)
   }
 
+  startFromEvent(e: PointerEvent): void {
+    this._pressed = this._itemOf(e.target)
+    if (this._pressed) super.startFromEvent(e)
+  }
+
   _onPointer(): void {
     this._settling?.()
   }
 
   _onStart(): void {
+    // Keys may have lifted an item already.
+    this._drop(true)
+    if (!this._active) return
     const item = this._pressed!
     this._lift(item, false)
+    if (!this._sort) {
+      this._release()
+      return
+    }
+    // The pointer sets the pace, not a transition of the page.
+    item.style.transition = 'none'
     const { x, y } = readPlacement(item, this._place)
+    this._origin = { x, y }
     // Custom geometry knows nothing of the page, and is never mixed with real measurements.
     if (!this._list.rectChecker)
       this._space.capture(
@@ -280,19 +339,24 @@ export class Sortable extends Pointrix {
     const at = middle(start)
     const x = this._axis === 'y' && !group ? 0 : moved.x
     const y = this._axis === 'x' && !group ? 0 : moved.y
-    place.x = x
-    place.y = y
+    place.x = this._origin.x + x
+    place.y = this._origin.y + y
     writePlacement(s.item, place)
     this._context.pointer = current
     this._scroller?.modify(this._context)
 
     const seen = { x: at.x + total.x, y: at.y + total.y }
-    for (const [member, r] of s.containers) {
-      if (member._enabled && seen.x >= r.left && seen.x <= r.right && seen.y >= r.top && seen.y <= r.bottom) {
-        this._setTarget(member, member._slotAt(seen))
-        this._setIndex(s.from)
-        return
-      }
+    let over: Sortable | undefined
+    for (const [m, r] of s.containers) {
+      if (!m._enabled || seen.x < r.left || seen.x > r.right || seen.y < r.top || seen.y > r.bottom) continue
+      // The innermost of nested lists. Of others that overlap, not the one the item is from.
+      if (!over || over.container.contains(m.container) || (over === this && !m.container.contains(this.container)))
+        over = m
+    }
+    if (over && over !== this) {
+      this._setTarget(over, over._slotAt(seen, s))
+      this._setIndex(s.from)
+      return
     }
     this._setTarget(null, -1)
     this._setIndex(this._indexAt({ x: at.x + x * space.scaleX, y: at.y + y * space.scaleY }))
@@ -306,9 +370,10 @@ export class Sortable extends Pointrix {
 
   _lift(item: HTMLElement, keyboard: boolean): void {
     this._settling?.()
-    const items = this.getOrder()
+    const { items, rects } = this._measure()
     const index = items.indexOf(item)
-    const rects = items.map((el) => this.getRect(el))
+    // Removed from the page a moment ago.
+    if (index < 0) return
     const { group, dragClass = 'sortable-dragging', dragZIndex = '9999' } = this._list
     const first = rects[0]
     const last = rects.at(-1)!
@@ -318,43 +383,68 @@ export class Sortable extends Pointrix {
       to: index,
       items,
       rects,
+      middles: rects.map(middle),
+      saved: new Map(),
       shifts: [],
-      reversed: this._axis === 'x' ? last.left < first.left : this._axis === 'y' && last.top < first.top,
+      reversed: this._axis === 'x' ? last.left < first.left : this._axis === 'y' ? last.top < first.top : this._rtl,
       keyboard,
-      position: item.style.position,
       target: null,
       targetIndex: -1,
       containers: new Map(),
     })
 
-    if (dragClass) item.classList.add(dragClass)
+    this._save(item)
+    mark(item, dragClass, true)
     if (dragZIndex) {
       item.style.zIndex = dragZIndex
       if (getComputedStyle(item).position === 'static') item.style.position = 'relative'
     }
-    const others = group ? [...groups.get(group)!].filter((m) => m !== this) : []
-    if (others.length) {
+    // Lists inside the item go along with it.
+    const members = group ? [...groups.get(group)!].filter((m) => !item.contains(m.container)) : []
+    if (members.length > 1) {
       const measure = () => {
-        for (const m of others) s.containers.set(m, m.getRect(m.container))
+        for (const m of members) s.containers.set(m, m.getRect(m.container))
       }
       measure()
       s.stopWatching = listen(window, { scroll: measure, resize: measure }, { passive: true, capture: true })
     }
     if (this._aria) {
       setDraggingAttrs(item, true)
-      announce(getMessages().pickedUp(this._labelOf(item, index), index + 1, items.length))
+      const all = this.getItems()
+      const place = all.indexOf(item)
+      announce(getMessages().pickedUp(this._labelOf(item, place), place + 1, all.length), item)
     }
   }
 
-  _labelOf(item: HTMLElement, index: number): string {
-    return item.getAttribute('aria-label') || item.textContent?.trim() || `Item ${index + 1}`
+  /** Items that take up space, and where. */
+  _measure(): { items: HTMLElement[]; rects: DOMRect[] } {
+    const rects: DOMRect[] = []
+    const items = this.getItems().filter((el) => {
+      const r = this.getRect(el)
+      return (r.width || r.height || el.checkVisibility?.() !== false) && rects.push(r)
+    })
+    return { items, rects }
   }
 
-  _nearest(rects: DOMRect[], at: Point): number {
+  _save(el: HTMLElement): void {
+    const { transform, transition, zIndex, position } = el.style
+    const { saved } = this._sort!
+    if (!saved.has(el)) saved.set(el, { transform, transition, zIndex, position })
+  }
+
+  get _rtl(): boolean {
+    return this._axis !== 'y' && getComputedStyle(this.container).direction === 'rtl'
+  }
+
+  _labelOf(item: HTMLElement, index: number): string {
+    return item.getAttribute('aria-label') || item.textContent?.trim() || getMessages().item(index + 1)
+  }
+
+  _nearest(middles: Point[], at: Point): number {
     let best = -1
     let nearest = Infinity
-    rects.forEach((r, i) => {
-      const distance = gapOf(middle(r), at)
+    middles.forEach((m, i) => {
+      const distance = gapOf(m, at)
       if (distance < nearest) {
         nearest = distance
         best = i
@@ -364,53 +454,94 @@ export class Sortable extends Pointrix {
   }
 
   _indexAt(at: Point): number {
-    const { rects, from: own, reversed } = this._sort!
+    const { middles, from: own, reversed } = this._sort!
     const axis = this._axis
-    if (axis === 'xy') return this._nearest(rects, at)
+    if (axis === 'xy') return this._nearest(middles, at)
     let index = 0
-    rects.forEach((r, i) => {
-      const past = at[axis] - middle(r)[axis]
+    middles.forEach((m, i) => {
+      const past = at[axis] - m[axis]
       if (i !== own && (reversed ? past < 0 : past > 0)) index++
     })
     return index
   }
 
   /** Where an item from another container would go. */
-  _slotAt(at: Point): number {
-    const rects = this.getItems().map((el) => this.getRect(el))
+  _slotAt(at: Point, s: Sort): number {
     const axis = this._axis
+    const rtl = this._rtl
+    const all = this.getItems()
     if (axis === 'xy') {
-      const near = this._nearest(rects, at)
-      return near < 0 ? 0 : near + (at.x > middle(rects[near]).x ? 1 : 0)
+      // The placeholder reflows a grid, so finding a place among moved items could go back and forth.
+      const entering = s.slots?.grid !== this
+      if (entering) {
+        // In the list it leaves, the placeholder may be what holds this grid in place.
+        s.target?.container.querySelector(`.${PLACEHOLDER}`)?.remove()
+        for (const m of s.containers.keys()) s.containers.set(m, m.getRect(m.container))
+      }
+      const { left, top } = s.containers.get(this)!
+      const x = left - this.container.scrollLeft
+      const y = top - this.container.scrollTop
+      if (entering) {
+        const { items, rects } = this._measure()
+        s.slots = { grid: this, items, middles: rects.map(middle), x, y }
+      }
+      const slots = s.slots!
+      const seen = { x: at.x - x + slots.x, y: at.y - y + slots.y }
+      let near = this._nearest(slots.middles, seen)
+      if (near >= 0 && seen.x > slots.middles[near].x !== rtl) near++
+      const place = all.indexOf(slots.items[near])
+      return place < 0 ? all.length : place
     }
-    const rtl = axis === 'x' && getComputedStyle(this.container).direction === 'rtl'
-    const index = rects.findIndex((r) => (rtl ? at[axis] > middle(r)[axis] : at[axis] < middle(r)[axis]))
-    return index < 0 ? rects.length : index
+    // Bisect, to measure a few items instead of all of them each frame.
+    let from = 0
+    let to = all.length
+    let slot = to
+    while (from < to) {
+      const half = (from + to) >> 1
+      let i = half
+      let r = this.getRect(all[i])
+      // Hidden items are nowhere, so ask the next one that shows.
+      while (!sized(r) && ++i < to) r = this.getRect(all[i])
+      if (i === to) to = half
+      else if (rtl ? at[axis] > middle(r)[axis] : at[axis] < middle(r)[axis]) slot = to = i
+      else from = i + 1
+    }
+    return slot
   }
 
   _setIndex(index: number): void {
     const s = this._sort!
     const to = clamp(index, 0, s.items.length - 1)
-    if (to === s.to) return
+    const was = s.to
+    if (to === was) return
     s.to = to
-    this._shift()
+    this._shift(was)
     const { onSort, id } = this._list
-    onSort?.({
-      item: s.item,
-      oldIndex: s.from,
-      newIndex: to,
-      items: s.items,
-      oldId: id?.(s.item),
-      newId: id?.(s.items[to]),
-      order: id && s.items.map(id),
-    })
-    if (this._aria) announce(getMessages().movedTo(to + 1, s.items.length))
+    const { oldIndex, newIndex, items } = this._result(s)
+    if (onSort) {
+      const itemId = id?.(s.item)
+      onSort({ item: s.item, oldIndex, newIndex, items, oldId: itemId, newId: itemId, order: id && items.map(id) })
+    }
+    if (this._aria) announce(getMessages().movedTo(newIndex + 1, items.length), s.item)
   }
 
-  /** Make room at the new place. */
-  _shift(): void {
+  /** The new order. Items may have come and gone since the start, and hidden ones count too. */
+  _result({ item, items: seen, from, to }: Sort): { oldIndex: number; newIndex: number; items: HTMLElement[] } {
+    const items = this.getOrder()
+    const oldIndex = items.indexOf(item)
+    let at = to
+    while (at !== from && !items.includes(seen[at])) at += from < to ? -1 : 1
+    if (at === from) return { oldIndex, newIndex: oldIndex, items }
+    items.splice(oldIndex, 1)
+    const newIndex = items.indexOf(seen[at]) + (from < to ? 1 : 0)
+    items.splice(newIndex, 0, item)
+    return { oldIndex, newIndex, items }
+  }
+
+  /** Make room at the new place. Only items between it and the last one have to move. */
+  _shift(was: number): void {
     const s = this._sort!
-    const { rects, items, item, from: a, to: b, keyboard, reversed, shifts } = s
+    const { rects, middles, items, item, from: a, to: b, keyboard, reversed, shifts } = s
     const axis = this._axis
     const duration = this._duration()
     const step = b > a ? 1 : -1
@@ -423,26 +554,28 @@ export class Sortable extends Pointrix {
     const move = (i: number, x: number, y: number) => {
       const shift =
         axis === 'y' ? `translateY(${y}px)` : axis === 'x' ? `translateX(${x}px)` : `translate(${x}px, ${y}px)`
-      if ((shifts[i] ?? (x || y ? '' : shift)) === shift) return
+      if (shifts[i] === shift) return
       shifts[i] = shift
-      items[i].style.transition = duration ? `transform ${duration}ms ${EASE}` : ''
-      items[i].style.transform = shift
+      const el = items[i]
+      this._save(el)
+      const { transform } = s.saved.get(el)!
+      el.style.transition = duration ? `transform ${duration}ms ${EASE}` : 'none'
+      el.style.transform = transform ? `${shift} ${transform}` : shift
     }
-    items.forEach((_, i) => {
-      const own = i === a
-      if (own && !keyboard) return
-      const slot = own ? b : step > 0 ? (i > a && i <= b ? i - 1 : i) : i >= b && i < a ? i + 1 : i
+    const moveTo = (i: number, slot: number) => {
       if (slot === i) move(i, 0, 0)
-      else if (axis === 'xy') {
-        const to = middle(rects[slot])
-        const at = middle(rects[i])
-        move(i, to.x - at.x, to.y - at.y)
-      } else {
-        const by = own ? rects[b][far] - rects[a][far] : gap
+      else if (axis === 'xy') move(i, middles[slot].x - middles[i].x, middles[slot].y - middles[i].y)
+      else {
+        const by = i === a ? rects[b][far] - rects[a][far] : gap
         move(i, by, by)
       }
-    })
-    if (keyboard) item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+    for (let i = Math.min(was, b); i <= Math.max(was, b); i++) {
+      if (i !== a) moveTo(i, step > 0 ? (i > a && i <= b ? i - 1 : i) : i >= b && i < a ? i + 1 : i)
+    }
+    if (!keyboard) return
+    moveTo(a, b)
+    item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
 
   _duration(): number {
@@ -453,10 +586,11 @@ export class Sortable extends Pointrix {
     const s = this._sort!
     if (s.target === target && s.targetIndex === index) return
     const { hoverClass = 'sortable-hover' } = this._list
-    if (s.target !== target && hoverClass) {
-      s.target?.container.classList.remove(hoverClass)
-      target?.container.classList.add(hoverClass)
+    if (s.target !== target) {
+      mark(s.target?.container, hoverClass, false)
+      mark(target?.container, hoverClass, true)
     }
+    if (s.target !== target && target !== s.slots?.grid) s.slots = undefined
     s.target = target
     s.targetIndex = index
     if (!target) {
@@ -471,58 +605,75 @@ export class Sortable extends Pointrix {
       this._placeholder.style.cssText = `width:${width}px;height:${height}px;max-width:100%;box-sizing:border-box;border:2px dashed currentColor;border-radius:6px;opacity:0.3`
     }
     const items = target.getItems()
-    target.container.insertBefore(this._placeholder, items[index] ?? null)
-    if (this._aria) announce(getMessages().movedTo(index + 1, items.length + 1))
+    target._insert(this._placeholder, index)
+    if (this._aria) announce(getMessages().movedTo(index + 1, items.length + 1), s.item)
   }
 
   _drop(cancelled: boolean): void {
     const s = this._sort
     if (!s) return
-    const { item, from: oldIndex, items: order, targetIndex } = s
-    const target = cancelled ? null : s.target
-    const { dragClass = 'sortable-dragging', updateDOM = true, id, handle, onRemove, onSortCancel } = this._list
-    const label = this._labelOf(item, oldIndex)
+    const { item, targetIndex } = s
+    this._itemsCache = null
+    const { oldIndex, newIndex: ownIndex, items: own } = this._result(s)
+    if (oldIndex < 0) cancelled = true
+    const target = !cancelled && s.target?._enabled ? s.target : null
+    const { dragClass = 'sortable-dragging', handle } = this._list
+    const label = this._labelOf(item, s.from)
     const before = this._list.rectChecker ? null : item.getBoundingClientRect()
     const focused = document.activeElement as HTMLElement | null
 
     this._setTarget(null, -1)
     this._sort = this._placeholder = null
     s.stopWatching?.abort()
-    if (dragClass) item.classList.remove(dragClass)
+    mark(item, dragClass, false)
     if (this._aria) setDraggingAttrs(item, false)
     item.style.willChange = ''
     if (!handle) item.style.cursor = 'grab'
-    for (const el of order) el.style.transition = el.style.transform = ''
-
-    const list = target ? target.getOrder() : order
-    const newIndex = target ? Math.min(targetIndex, list.length) : cancelled ? oldIndex : s.to
-    // What the item goes in front of, before the lists change.
-    const next = target ? list[newIndex] : list[newIndex + (newIndex > oldIndex ? 1 : 0)]
-    if (!target) list.splice(oldIndex, 1)
-    list.splice(newIndex, 0, item)
-    if (updateDOM && (target || newIndex !== oldIndex)) {
-      const last = list[list.length - 2]
-      const parent = target ? target.container : last.parentElement!
-      insert(item, next ?? (target ? null : last.nextSibling), next?.parentElement ?? parent)
-      this.refresh()
-      target?.refresh()
+    const { saved } = s
+    for (const [el, { transform = '' }] of saved) {
+      el.style.transition = 'none'
+      el.style.transform = transform
     }
+    const pending = this._pending
+    this._pending = undefined
+    if (pending) this.updateOptions(pending)
+    const { updateDOM = true, id, onRemove, onSortCancel } = this._list
 
-    if (cancelled) onSortCancel?.(item)
+    const list = target ? target.getOrder() : cancelled ? this.getOrder() : own
+    const newIndex = target ? Math.min(targetIndex, list.length) : cancelled ? oldIndex : ownIndex
+    if (target) {
+      if (updateDOM) target._insert(item, newIndex)
+      list.splice(newIndex, 0, item)
+    } else if (updateDOM && newIndex !== oldIndex) {
+      // Beside the item it passed last, which decides between two wrappers.
+      const down = newIndex > oldIndex
+      const beside = list[newIndex + (down ? -1 : 1)]
+      insert(item, down ? beside.nextSibling : beside, beside.parentElement!)
+    }
+    this.refresh()
+    target?.refresh()
+    // Settle the styles above before the page's own transitions are back.
+    void getComputedStyle(item).transform
+    for (const [el, { transition = '' }] of saved) el.style.transition = transition
+
+    if (cancelled) safely(() => onSortCancel?.(item))
     else if (target) {
       const itemId = id?.(item) ?? target._list.id?.(item)
       const transfer = { item, from: this as Sortable, to: target, oldIndex, newIndex, itemId }
-      onRemove?.(transfer)
-      target._list.onAdd?.(transfer)
-      target._emitEnd(item, -1, newIndex, list)
-    } else this._emitEnd(item, oldIndex, newIndex, list)
+      safely(() => onRemove?.(transfer))
+      safely(() => target._list.onAdd?.(transfer))
+      safely(() => target._emitEnd(item, -1, newIndex, list))
+    } else safely(() => this._emitEnd(item, oldIndex, newIndex, list))
 
     if (this._aria) {
       const { dragCancelled, dropped } = getMessages()
-      announce(cancelled ? dragCancelled : dropped(label, newIndex + 1, list.length))
+      announce(cancelled ? dragCancelled : dropped(label, newIndex + 1, list.length), item)
     }
     if (focused && item.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true })
-    this._settle(item, before, s.position, updateDOM || cancelled)
+    const { zIndex = '', position = '' } = saved.get(item)!
+    const host = target ?? this
+    host._settle(item, before, { zIndex, position }, updateDOM || cancelled)
+    if (host._destroyed) host._settling?.()
   }
 
   _emitEnd(item: HTMLElement, oldIndex: number, newIndex: number, items: HTMLElement[]): void {
@@ -539,15 +690,15 @@ export class Sortable extends Pointrix {
   }
 
   /** Glide the item from where it was let go into its new place. */
-  _settle(item: HTMLElement, before: DOMRect | null, position: string, placed: boolean): void {
+  _settle(item: HTMLElement, before: DOMRect | null, styles: Partial<CSSStyleDeclaration>, placed: boolean): void {
+    this._settling?.()
     const duration = this._duration()
     let animation: Animation | undefined
     const end = (this._settling = () => {
       if (this._settling !== end) return
       this._settling = undefined
       animation?.cancel()
-      item.style.zIndex = ''
-      item.style.position = position
+      Object.assign(item.style, styles)
     })
     const play = () => {
       if (this._settling !== end) return
@@ -558,10 +709,9 @@ export class Sortable extends Pointrix {
         end()
         return
       }
-      animation = item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
-        duration,
-        easing: EASE,
-      })
+      const { transform } = getComputedStyle(item)
+      const rest = transform === 'none' ? '' : ` ${transform}`
+      animation = item.animate([{ transform: `translate(${x}px, ${y}px)${rest}` }, {}], { duration, easing: EASE })
       animation.onfinish = end
     }
     if (placed) play()
@@ -578,7 +728,7 @@ export class Sortable extends Pointrix {
       const item = this._itemOf(e.target)
       if (toggles && item && isGrip(e.target as Element, item, handle)) {
         stop(e)
-        this._lift(item, true)
+        if (!e.repeat) this._lift(item, true)
       }
       return
     }
@@ -586,7 +736,7 @@ export class Sortable extends Pointrix {
     if (!s.keyboard || !(toggles || direction || e.key === 'Escape')) return
     stop(e)
     if (!direction) {
-      this._drop(!toggles)
+      if (!e.repeat) this._drop(!toggles)
       return
     }
 
@@ -594,14 +744,18 @@ export class Sortable extends Pointrix {
     const [dx, dy] = direction
     const along = axis === 'y' ? dy : axis === 'x' ? dx : dx || dy
     if (!along && group) this._hop(dx || dy)
-    else if (s.target) this._setTarget(s.target, clamp(s.targetIndex + along, 0, s.target.getItems().length))
+    else if (s.target)
+      this._setTarget(
+        s.target,
+        clamp(s.targetIndex + (dx && s.target._rtl ? -along : along), 0, s.target.getItems().length),
+      )
     else if (axis === 'xy' && dy) {
       // The nearest item of the next row.
-      const here = middle(s.rects[s.to])
-      const beyond = (r: DOMRect) => (middle(r).y - here.y) * dy > r.height / 2
-      const rows = s.rects.map((r) => (beyond(r) ? r : new DOMRect(1e6, 1e6)))
+      const here = s.middles[s.to]
+      const beyond = (m: Point, i: number) => (m.y - here.y) * dy > s.rects[i].height / 2
+      const rows = s.middles.map((m, i) => (beyond(m, i) ? m : { x: Infinity, y: 0 }))
       const next = this._nearest(rows, here)
-      if (beyond(s.rects[next])) this._setIndex(next)
+      if (next >= 0) this._setIndex(next)
     } else this._setIndex(s.to + (s.reversed ? -along : along))
   }
 
@@ -609,8 +763,11 @@ export class Sortable extends Pointrix {
   _hop(direction: number): void {
     const s = this._sort!
     const side = this._axis === 'x' ? 'top' : 'left'
-    const all: Array<[Sortable, DOMRect]> = [[this, this.getRect(this.container)], ...s.containers]
-    const row = all.filter(([m]) => m === this || m._enabled).sort((a, b) => a[1][side] - b[1][side])
+    // Without a size it is in a closed tab or not in the page, and the item would vanish into it.
+    const flat = ![...s.containers.values()].some(sized)
+    const row = [...s.containers]
+      .filter(([m, r]) => m === this || (m._enabled && (flat || sized(r))))
+      .sort((a, b) => a[1][side] - b[1][side])
     const next = row[row.findIndex(([m]) => m === (s.target ?? this)) + direction]?.[0]
     if (!next) return
     if (next === this) this._setTarget(null, -1)
@@ -638,17 +795,32 @@ export class Sortable extends Pointrix {
     this._emitEnd(item, fromIndex, toIndex, items)
   }
 
-  /** Update options in place. */
+  /** Put an element at an index. Items may sit in wrappers of their own. */
+  _insert(el: HTMLElement, index: number): void {
+    const items = this.getItems()
+    const next = items[index]
+    const last = items.at(-1)
+    insert(el, next ?? last?.nextSibling ?? null, (next ?? last)?.parentElement ?? this.container)
+  }
+
+  /** Update options in place. During a sort, callbacks change at once and the rest waits for its end. */
   updateOptions(partial: Partial<SortableOptions>): void {
+    if (this._sort) {
+      const all = Object.entries(partial)
+      const now = ([name]: [string, unknown]) => /^(on|id$)/.test(name)
+      this._pending = { ...this._pending, ...Object.fromEntries(all.filter((o) => !now(o))) }
+      partial = Object.fromEntries(all.filter(now))
+    }
     // Undo with the old options what refresh does again with the new ones.
-    const rebuild = !this._sort && ['handle', 'items', 'touchAction', 'aria'].some((k) => k in partial)
-    if (rebuild) for (const el of this._known) this._forget(el)
+    const rebuild = ['handle', 'items', 'touchAction', 'aria'].some((k) => k in partial)
+    if (rebuild) for (const el of this._known.keys()) this._forget(el)
     super.updateOptions(partial)
     Object.assign(this._list, partial)
     if ('group' in partial) {
       this._leave()
       this._join(partial.group)
     }
+    if ('aria' in partial) (this._aria ? setSortableContainerAttrs : clearSortableContainerAttrs)(this.container)
     if (rebuild) {
       this._watcher.disconnect()
       this._observe()
@@ -658,11 +830,12 @@ export class Sortable extends Pointrix {
 
   destroy(): void {
     this.cancel()
+    this._enabled = false
     super.destroy()
     this._settling?.()
     this._keys.abort()
     this._watcher.disconnect()
-    for (const el of this._known) this._forget(el)
+    for (const el of this._known.keys()) this._forget(el)
     this._itemsCache = null
     if (this._aria) clearSortableContainerAttrs(this.container)
     this._leave()

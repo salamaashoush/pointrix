@@ -1,7 +1,7 @@
 // Dropzone system for drag-and-drop interactions
 
 import type { DragEvent } from './drag'
-import { find } from './dom'
+import { find, listen, mark, safely } from './dom'
 import { drops } from './drops'
 import { setDropzoneAttrs, clearDropzoneAttrs } from './aria'
 
@@ -61,16 +61,18 @@ function computeOverlapRatio(draggableRect: DOMRect, dropzoneRect: DOMRect): num
 
 export class Dropzone {
   readonly element: HTMLElement
-  private options: DropzoneOptions
-  private _isOver = false
-  private _isActive = false
-  private _enabled = true
+  _options: DropzoneOptions
+  /** Several fingers can each drag something. */
+  _over = new Set<HTMLElement>()
+  _active = new Set<HTMLElement>()
+  _enabled = true
+  _signal: AbortController | undefined
   /**
    * Cached dropzone rect while a drag is active. getBoundingClientRect is a
    * forced-sync-layout operation; with N zones it dominates drag-frame cost.
    * The manager refreshes this at drag-start and when the page scrolls/resizes.
    */
-  private _cachedRect: DOMRect | null = null
+  _cachedRect: DOMRect | null = null
 
   get enabled(): boolean {
     return this._enabled
@@ -81,27 +83,27 @@ export class Dropzone {
 
   constructor(element: HTMLElement, options: DropzoneOptions = {}) {
     this.element = element
-    this.options = { overlap: 'pointer', aria: true, ...options }
+    this._options = { overlap: 'pointer', aria: true, ...options }
     drops.manager = DropzoneManager
     DropzoneManager.register(this)
-    if (this.options.aria !== false) {
+    if (this._options.aria !== false) {
       setDropzoneAttrs(element)
     }
     if (options.signal?.aborted) this.destroy()
-    else options.signal?.addEventListener('abort', () => this.destroy(), { once: true })
+    else if (options.signal) this._signal = listen(options.signal, { abort: () => this.destroy() })
   }
 
   get isOver(): boolean {
-    return this._isOver
+    return this._over.size > 0
   }
 
   get isActive(): boolean {
-    return this._isActive
+    return this._active.size > 0
   }
 
   accepts(draggableEl: HTMLElement): boolean {
     if (!this._enabled) return false
-    const { accept } = this.options
+    const { accept } = this._options
     if (!accept) return true
     if (typeof accept === 'function') return accept(draggableEl)
     return draggableEl.matches(accept)
@@ -109,8 +111,8 @@ export class Dropzone {
 
   /** Cache/refresh the rect. Called by DropzoneManager at drag start and on scroll. */
   refreshRect(): void {
-    this._cachedRect = this.options.rectChecker
-      ? this.options.rectChecker(this.element)
+    this._cachedRect = this._options.rectChecker
+      ? this._options.rectChecker(this.element)
       : this.element.getBoundingClientRect()
   }
 
@@ -127,8 +129,8 @@ export class Dropzone {
   checkOverlap(draggableEl: HTMLElement, pointerPos: Point, draggableRect?: DOMRect): number {
     const dropRect =
       this._cachedRect ??
-      (this.options.rectChecker ? this.options.rectChecker(this.element) : this.element.getBoundingClientRect())
-    const mode = this.options.overlap ?? 'pointer'
+      (this._options.rectChecker ? this._options.rectChecker(this.element) : this.element.getBoundingClientRect())
+    const mode = this._options.overlap ?? 'pointer'
 
     if (mode === 'pointer') {
       return rectContainsPoint(dropRect, pointerPos) ? 1 : 0
@@ -150,69 +152,57 @@ export class Dropzone {
   }
 
   activate(draggableEl: HTMLElement) {
-    if (this._isActive) return
-    this._isActive = true
+    if (this._active.has(draggableEl)) return
+    this._active.add(draggableEl)
 
-    if (this.options.activeClass) {
-      this.element.classList.add(this.options.activeClass)
-    }
-    if (this.options.aria !== false) {
+    mark(this.element, this._options.activeClass, true)
+    if (this._options.aria !== false) {
       setDropzoneAttrs(this.element, true)
     }
 
-    this.options.onActivate?.(this.createEvent(draggableEl, 0))
+    this._options.onActivate?.(this._createEvent(draggableEl, 0))
   }
 
   deactivate(draggableEl: HTMLElement) {
-    if (!this._isActive) return
+    if (!this._active.has(draggableEl)) return
 
-    if (this._isOver) {
-      this.leave(draggableEl)
-    }
+    safely(() => this.leave(draggableEl))
+    this._active.delete(draggableEl)
 
-    this._isActive = false
-
-    if (this.options.activeClass) {
-      this.element.classList.remove(this.options.activeClass)
-    }
-    if (this.options.aria !== false) {
+    if (!this.isActive) mark(this.element, this._options.activeClass, false)
+    if (this._options.aria !== false && !this.isActive) {
       setDropzoneAttrs(this.element, false)
     }
 
-    this.options.onDeactivate?.(this.createEvent(draggableEl, 0))
+    this._options.onDeactivate?.(this._createEvent(draggableEl, 0))
   }
 
   enter(draggableEl: HTMLElement, overlap: number, dragEvent?: DragEvent) {
-    if (this._isOver) return
-    this._isOver = true
+    if (this._over.has(draggableEl)) return
+    this._over.add(draggableEl)
 
-    if (this.options.hoverClass) {
-      this.element.classList.add(this.options.hoverClass)
-    }
+    mark(this.element, this._options.hoverClass, true)
 
-    this.options.onDragEnter?.(this.createEvent(draggableEl, overlap, dragEvent))
+    this._options.onDragEnter?.(this._createEvent(draggableEl, overlap, dragEvent))
   }
 
   leave(draggableEl: HTMLElement, dragEvent?: DragEvent) {
-    if (!this._isOver) return
-    this._isOver = false
+    if (!this._over.delete(draggableEl)) return
 
-    if (this.options.hoverClass) {
-      this.element.classList.remove(this.options.hoverClass)
-    }
+    if (!this.isOver) mark(this.element, this._options.hoverClass, false)
 
-    this.options.onDragLeave?.(this.createEvent(draggableEl, 0, dragEvent))
+    this._options.onDragLeave?.(this._createEvent(draggableEl, 0, dragEvent))
   }
 
   over(draggableEl: HTMLElement, overlap: number, dragEvent?: DragEvent) {
-    this.options.onDragOver?.(this.createEvent(draggableEl, overlap, dragEvent))
+    this._options.onDragOver?.(this._createEvent(draggableEl, overlap, dragEvent))
   }
 
   drop(draggableEl: HTMLElement, overlap: number, dragEvent?: DragEvent) {
-    this.options.onDrop?.(this.createEvent(draggableEl, overlap, dragEvent))
+    this._options.onDrop?.(this._createEvent(draggableEl, overlap, dragEvent))
   }
 
-  private createEvent(draggableEl: HTMLElement, overlap: number, dragEvent?: DragEvent): DropEvent {
+  _createEvent(draggableEl: HTMLElement, overlap: number, dragEvent?: DragEvent): DropEvent {
     return {
       target: this.element,
       draggable: draggableEl,
@@ -222,21 +212,28 @@ export class Dropzone {
   }
 
   updateOptions(options: Partial<DropzoneOptions>) {
-    this.options = { ...this.options, ...options }
+    const { activeClass, hoverClass } = this._options
+    this._options = { ...this._options, ...options }
+    // Swap a class that is on the element now, or nothing would ever take it off.
+    const swap = (on: boolean, from?: string, to?: string) => {
+      if (!on || from === to) return
+      mark(this.element, from, false)
+      mark(this.element, to, true)
+    }
+    swap(this.isActive, activeClass, this._options.activeClass)
+    swap(this.isOver, hoverClass, this._options.hoverClass)
+    if ('aria' in options) (options.aria === false ? clearDropzoneAttrs : setDropzoneAttrs)(this.element)
   }
 
   destroy() {
-    this._isOver = false
-    this._isActive = false
+    this._signal?.abort()
+    this._over.clear()
+    this._active.clear()
 
-    if (this.options.activeClass) {
-      this.element.classList.remove(this.options.activeClass)
-    }
-    if (this.options.hoverClass) {
-      this.element.classList.remove(this.options.hoverClass)
-    }
+    mark(this.element, this._options.activeClass, false)
+    mark(this.element, this._options.hoverClass, false)
 
-    if (this.options.aria !== false) {
+    if (this._options.aria !== false) {
       clearDropzoneAttrs(this.element)
     }
 
@@ -245,39 +242,48 @@ export class Dropzone {
 }
 
 class DropzoneManagerSingleton {
-  private zones = new Set<Dropzone>()
-  private _activeDragCount = 0
-  private _refreshBound = () => this.refreshRects()
+  _zones = new Set<Dropzone>()
+  _drags = new Set<HTMLElement>()
+  /** Zones that appeared during a drag. */
+  _late = new Set<Dropzone>()
+  _listening: AbortController | undefined
 
   register(zone: Dropzone) {
-    this.zones.add(zone)
+    this._zones.add(zone)
+    if (this._drags.size) this._late.add(zone)
   }
 
   unregister(zone: Dropzone) {
-    this.zones.delete(zone)
+    this._zones.delete(zone)
+    this._late.delete(zone)
   }
 
   /** Re-measure every active zone's rect. Called on scroll/resize during a drag. */
-  private refreshRects(): void {
-    for (const zone of this.zones) {
+  _refreshRects(): void {
+    for (const zone of this._zones) {
       if (zone.isActive) zone.refreshRect()
     }
   }
 
   onDragStart(draggableEl: HTMLElement) {
-    for (const zone of this.zones) {
-      if (zone.accepts(draggableEl)) {
-        zone.activate(draggableEl)
-        zone.refreshRect()
-      }
-    }
-    // Start listening for scroll/resize only once per session, even with
-    // nested drags (e.g. multi-touch). Use capture + passive for perf.
-    if (this._activeDragCount === 0 && typeof window !== 'undefined') {
-      window.addEventListener('scroll', this._refreshBound, { passive: true, capture: true })
-      window.addEventListener('resize', this._refreshBound, { passive: true })
-    }
-    this._activeDragCount++
+    this._drags.add(draggableEl)
+    for (const zone of this._zones) this._activate(zone, draggableEl)
+    // Start listening only once per session, even with nested drags
+    // (e.g. multi-touch). Use capture + passive for perf.
+    if (this._listening || !this._drags.size) return
+    const refresh = () => this._refreshRects()
+    this._listening = listen(
+      window,
+      { scroll: refresh, resize: refresh, transitionend: refresh, animationend: refresh },
+      { passive: true, capture: true },
+    )
+  }
+
+  _activate(zone: Dropzone, draggableEl: HTMLElement) {
+    // A callback of an earlier zone may have ended the drag.
+    if (!this._drags.has(draggableEl) || !zone.accepts(draggableEl)) return
+    safely(() => zone.activate(draggableEl))
+    zone.refreshRect()
   }
 
   onDragMove(
@@ -290,14 +296,20 @@ class DropzoneManagerSingleton {
      */
     getDraggableRect?: () => DOMRect,
   ) {
+    if (!this._drags.has(draggableEl)) this.onDragStart(draggableEl)
+    for (const zone of this._late) {
+      this._late.delete(zone)
+      for (const el of this._drags) this._activate(zone, el)
+    }
+
     // Measure the draggable's rect once for this frame — multiple zones in
     // 'center' or ratio mode would otherwise each call getBoundingClientRect
     // on the same element.
     let dragRect: DOMRect | undefined
     let needsDragRect = false
-    for (const zone of this.zones) {
-      if (!zone.isActive) continue
-      const mode = (zone as unknown as { options: DropzoneOptions }).options.overlap ?? 'pointer'
+    for (const zone of this._zones) {
+      if (!zone._active.has(draggableEl)) continue
+      const mode = zone._options.overlap ?? 'pointer'
       if (mode !== 'pointer') {
         needsDragRect = true
         break
@@ -307,52 +319,54 @@ class DropzoneManagerSingleton {
       dragRect = getDraggableRect ? getDraggableRect() : draggableEl.getBoundingClientRect()
     }
 
-    for (const zone of this.zones) {
-      if (!zone.isActive) continue
+    for (const zone of this._zones) {
+      if (!zone._active.has(draggableEl)) continue
 
-      const overlap = zone.checkOverlap(draggableEl, pointerPos, dragRect)
-
-      if (overlap > 0) {
-        if (!zone.isOver) {
-          zone.enter(draggableEl, overlap, dragEvent)
+      safely(() => {
+        const overlap = zone.enabled ? zone.checkOverlap(draggableEl, pointerPos, dragRect) : 0
+        if (!overlap) {
+          zone.leave(draggableEl, dragEvent)
+          return
         }
+        zone.enter(draggableEl, overlap, dragEvent)
         zone.over(draggableEl, overlap, dragEvent)
-      } else if (zone.isOver) {
-        zone.leave(draggableEl, dragEvent)
-      }
+      })
     }
   }
 
   /** End a drag that was cancelled: zones are left and deactivated, nothing is dropped. */
   onDragCancel(draggableEl: HTMLElement) {
-    this.finish(draggableEl)
+    this._finish(draggableEl)
   }
 
   onDragEnd(draggableEl: HTMLElement, pointerPos: Point, dragEvent?: DragEvent, getDraggableRect?: () => DOMRect) {
-    this.finish(draggableEl, (zone) => {
+    // The layout may have changed since the last move.
+    this._refreshRects()
+    this.onDragMove(draggableEl, pointerPos, dragEvent, getDraggableRect)
+    this._finish(draggableEl, (zone) => {
       const overlap = zone.checkOverlap(draggableEl, pointerPos, getDraggableRect?.())
       zone.drop(draggableEl, overlap > 0 ? overlap : 1, dragEvent)
     })
   }
 
-  private finish(draggableEl: HTMLElement, drop?: (zone: Dropzone) => void) {
-    for (const zone of this.zones) {
-      if (!zone.isActive) continue
+  _finish(draggableEl: HTMLElement, drop?: (zone: Dropzone) => void) {
+    this._drags.delete(draggableEl)
+    for (const zone of this._zones) {
+      if (!zone._active.has(draggableEl)) continue
 
-      if (zone.isOver) drop?.(zone)
-      zone.deactivate(draggableEl)
-      zone.clearRect()
+      safely(() => zone._over.has(draggableEl) && drop?.(zone))
+      safely(() => zone.deactivate(draggableEl))
+      if (!zone.isActive) zone.clearRect()
     }
-    if (this._activeDragCount > 0) this._activeDragCount--
-    if (this._activeDragCount === 0 && typeof window !== 'undefined') {
-      window.removeEventListener('scroll', this._refreshBound, { capture: true } as AddEventListenerOptions)
-      window.removeEventListener('resize', this._refreshBound)
-    }
+    if (this._drags.size) return
+    this._late.clear()
+    this._listening?.abort()
+    this._listening = undefined
   }
 
   getActiveZones(): Dropzone[] {
     const result: Dropzone[] = []
-    for (const zone of this.zones) {
+    for (const zone of this._zones) {
       if (zone.isActive) result.push(zone)
     }
     return result
@@ -360,7 +374,7 @@ class DropzoneManagerSingleton {
 
   getHoveredZones(): Dropzone[] {
     const result: Dropzone[] = []
-    for (const zone of this.zones) {
+    for (const zone of this._zones) {
       if (zone.isOver) result.push(zone)
     }
     return result

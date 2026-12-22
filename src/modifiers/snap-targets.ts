@@ -98,8 +98,8 @@ export class SnapTargetsModifier implements Modifier {
         const parentRect = parent.getBoundingClientRect()
         const elRect = el.getBoundingClientRect()
         this.parentOffset = {
-          x: elRect.left - parentRect.left - context.startPosition.x,
-          y: elRect.top - parentRect.top - context.startPosition.y,
+          x: (elRect.left - parentRect.left) / (context.scale?.x ?? 1) - context.startPosition.x,
+          y: (elRect.top - parentRect.top) / (context.scale?.y ?? 1) - context.startPosition.y,
         }
       } else {
         this.parentOffset = { x: 0, y: 0 }

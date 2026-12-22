@@ -74,13 +74,6 @@ export class Gesturable extends Pointrix {
     this._gestures.onGestureStart?.(g)
   }
 
-  /** Measure from where the fingers landed, so the first movement counts too. */
-  _onStart(): void {
-    if (!this._measure()) return
-    this._startDistance = this._prevDistance = this._g.distance
-    this._prevAngle = this._g.angle
-  }
-
   _onMove(e: InteractionEvent): void {
     if (!this._measure()) return
     if (!this._gesturing) {
@@ -105,12 +98,15 @@ export class Gesturable extends Pointrix {
     this._gestures.onGestureMove?.(g)
   }
 
-  _onPointer(): void {
-    if (this._pointers.length < this._minPointers) this._endGesture(false)
-    else if (this._gesturing && this._measure()) {
-      // Another pair of fingers now leads. Continue from here instead of jumping.
-      this._startDistance = this._g.scale > 0 ? this._g.distance / this._g.scale : this._g.distance
-      this._prevAngle = this._g.angle
+  _onPointer(cancelled = false): void {
+    if (this._pointers.length < this._minPointers) this._endGesture(cancelled)
+    else if (this._measure()) {
+      // Measure from where the fingers landed, so the first movement counts too. When
+      // another pair takes over a running gesture, continue its scale instead of jumping.
+      const { distance, angle, scale } = this._g
+      this._startDistance = this._gesturing && scale > 0 ? distance / scale : distance
+      this._prevDistance = distance
+      this._prevAngle = angle
     }
   }
 
@@ -132,6 +128,8 @@ export class Gesturable extends Pointrix {
   _onWheel(e: WheelEvent): void {
     if (!this._gestures.trackpad || !e.ctrlKey || !this.enabled || this._active) return
     e.preventDefault()
+    clearTimeout(this._wheelTimer)
+    this._wheelTimer = setTimeout(() => this._endGesture(false), WHEEL_IDLE)
     const g = this._g
     const origin = this.getOrigin()
     g.center.x = e.clientX - origin.x
@@ -139,6 +137,7 @@ export class Gesturable extends Pointrix {
     if (!this._gesturing) {
       g.distance = g.angle = 0
       this._begin(this._createEvent(e as unknown as PointerEvent))
+      if (!this._gesturing) return
     }
     // Lines and pages instead of pixels: a mouse wheel, which moves in larger steps.
     const pixels = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16
@@ -146,8 +145,12 @@ export class Gesturable extends Pointrix {
     g.deltaScale = scale - g.scale
     g.scale = scale
     this._gestures.onGestureMove?.(g)
-    clearTimeout(this._wheelTimer)
-    this._wheelTimer = setTimeout(() => this._endGesture(false), WHEEL_IDLE)
+  }
+
+  cancel(revert = false): void {
+    super.cancel(revert)
+    // A trackpad pinch has no pointers.
+    this._endGesture(true)
   }
 
   /** Update gesture options in place. Safe mid-gesture. */
@@ -155,7 +158,7 @@ export class Gesturable extends Pointrix {
     super.updateOptions(partial)
     this._options.threshold = 0
     Object.assign(this._gestures, partial)
-    if (partial.minPointers !== undefined) this._minPointers = Math.max(2, partial.minPointers)
+    if ('minPointers' in partial) this._minPointers = Math.max(2, partial.minPointers ?? 2)
   }
 
   destroy(): void {

@@ -12,6 +12,11 @@ export interface AriaMessages {
   dragPickedUp: string
   dragDropped: string
   dragCancelled: string
+  /** What the elements are called instead of their role. */
+  draggable: string
+  sortable: string
+  /** Stands in for the label of an item without text. */
+  item: (position: number) => string
 }
 
 const defaultMessages: AriaMessages = {
@@ -23,6 +28,9 @@ const defaultMessages: AriaMessages = {
   dragPickedUp: 'Picked up',
   dragDropped: 'Dropped',
   dragCancelled: 'Cancelled',
+  draggable: 'draggable',
+  sortable: 'sortable',
+  item: (pos) => `Item ${pos}`,
 }
 
 let messages: AriaMessages = { ...defaultMessages }
@@ -30,6 +38,8 @@ let messages: AriaMessages = { ...defaultMessages }
 /** Override announcement messages for i18n / localization */
 export function setMessages(custom: Partial<AriaMessages>): void {
   messages = { ...messages, ...custom }
+  // Elements made before the translation was loaded share this text.
+  if (instructions) ensureInstructions()
 }
 
 /** Get current messages (for reading) */
@@ -39,29 +49,46 @@ export function getMessages(): Readonly<AriaMessages> {
 
 // ─── Hidden text ────────────────────────────────────────────────────
 
-function hidden(attrs: Record<string, string>): HTMLElement {
+function create(attrs: Record<string, string>): HTMLElement {
   const el = document.createElement('div')
   set(el, attrs)
-  el.style.cssText =
-    'position:fixed;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
-  document.body.append(el)
   return el
 }
 
 let liveRegion: HTMLElement | undefined
+let liveText: Text
 
-export function announce(message: string): void {
-  if (!liveRegion?.isConnected) {
-    liveRegion = hidden({ 'aria-live': 'assertive', 'aria-atomic': 'true', role: 'status' })
+/** @param near where the news is about. A modal dialog silences everything outside it, so the region goes inside. */
+function openLiveRegion(near: Element | null): Text {
+  if (!liveRegion) {
+    liveText = document.createTextNode('')
+    liveRegion = create({ 'aria-live': 'assertive', 'aria-atomic': 'true', role: 'status' })
+    liveRegion.style.cssText =
+      'position:fixed;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0'
   }
+  const host = near?.closest('dialog[open], [aria-modal="true"]') ?? document.body
+  if (liveRegion.parentNode !== host) host.append(liveRegion)
+  // Page translators put their own elements in place of the text.
+  if (liveText.parentNode !== liveRegion) liveRegion.replaceChildren(liveText)
+  return liveText
+}
+
+export function announce(message: string, near: Element | null = document.activeElement): void {
+  // Written into the same text node: adding one makes the browser match the page's :has() rules again.
+  const text = openLiveRegion(near)
   // Setting the same text again is no change, and would not be read out.
-  liveRegion.textContent = liveRegion.textContent === message ? message + ' ' : message
+  text.data = text.data === message ? message + ' ' : message
 }
 
 let instructions: HTMLElement | undefined
 
 export function ensureInstructions(): string {
-  if (!instructions?.isConnected) instructions = hidden({ id: 'pointrix-instructions' })
+  if (!instructions?.isConnected) {
+    // `hidden` still describes, even from outside a modal dialog, and is not read as part of the page.
+    instructions = create({ id: 'pointrix-instructions', hidden: '' })
+    document.body.append(instructions)
+    openLiveRegion(null)
+  }
   if (instructions.textContent !== messages.instructions) instructions.textContent = messages.instructions
   return instructions.id
 }
@@ -72,20 +99,34 @@ function set(el: HTMLElement, attrs: Record<string, unknown>): void {
   for (const name in attrs) el.setAttribute(name, String(attrs[name]))
 }
 
+/** The attributes that were missing and are ours to take away again. */
+const added = new WeakMap<HTMLElement, string[]>()
+
+/** The descriptions an element has besides ours. */
+const described = (el: HTMLElement) =>
+  (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((id) => id && id !== instructions?.id)
+
 function clear(el: HTMLElement): void {
-  for (const name of ['roledescription', 'grabbed', 'describedby', 'posinset', 'setsize']) {
-    el.removeAttribute(`aria-${name}`)
+  for (const name of [...(added.get(el) ?? []), 'aria-grabbed', 'aria-posinset', 'aria-setsize']) {
+    el.removeAttribute(name)
   }
+  added.delete(el)
+  const ids = described(el)
+  if (ids.length) set(el, { 'aria-describedby': ids.join(' ') })
+  else el.removeAttribute('aria-describedby')
 }
 
-function describe(el: HTMLElement, role: string, kind: string): void {
-  if (!el.hasAttribute('tabindex')) set(el, { tabindex: 0 })
-  if (!el.hasAttribute('role')) set(el, { role })
-  set(el, { 'aria-roledescription': kind, 'aria-describedby': ensureInstructions() })
+/** @param keys whether the keys the instructions name do anything here */
+function describe(el: HTMLElement, role: string, kind: 'draggable' | 'sortable', keys: boolean): void {
+  const attrs: Record<string, unknown> = { tabindex: 0, role, 'aria-roledescription': messages[kind] }
+  for (const name in attrs) if (el.hasAttribute(name)) delete attrs[name]
+  added.set(el, [...(added.get(el) ?? []), ...Object.keys(attrs)])
+  if (keys) attrs['aria-describedby'] = `${described(el).join(' ')} ${ensureInstructions()}`.trim()
+  set(el, attrs)
 }
 
-export function setDraggableAttrs(el: HTMLElement): void {
-  describe(el, 'button', 'draggable')
+export function setDraggableAttrs(el: HTMLElement, keys = true): void {
+  describe(el, 'button', 'draggable', keys)
 }
 
 export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
@@ -94,8 +135,8 @@ export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
 
 export const clearDraggableAttrs = clear
 
-export function setSortableItemAttrs(el: HTMLElement, index: number, total: number, isNew = true): void {
-  if (isNew) describe(el, 'option', 'sortable')
+export function setSortableItemAttrs(el: HTMLElement, index: number, total: number, isNew = true, keys = true): void {
+  if (isNew) describe(el, 'option', 'sortable', keys)
   set(el, { 'aria-posinset': index + 1, 'aria-setsize': total })
 }
 

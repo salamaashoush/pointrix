@@ -13,6 +13,7 @@ import { createSignalAdapter } from './signals'
 
 const adapt = /* @__PURE__ */ createSignalAdapter({
   onCleanup: Solid.onCleanup,
+  refCleanup: !('onSettled' in Solid),
   watch(compute, apply) {
     const effect = Solid.createEffect as unknown as (compute: () => unknown, apply?: (value: never) => void) => void
     // Solid 2 splits an effect in two. In Solid 1 one function does both, and takes no second.

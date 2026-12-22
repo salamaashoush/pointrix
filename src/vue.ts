@@ -56,6 +56,8 @@ export const useInteractable = /* @__PURE__ */ createComposable(binders.interact
 function createDirective<T, O extends object>(create: Create<T, O>): ObjectDirective<HTMLElement, O | undefined> {
   const bindings = new WeakMap<HTMLElement, Binding<T, O>>()
   return {
+    // Reads the options while rendering, so changing a reactive object in place gets here too.
+    deep: true,
     mounted(el, { value }) {
       bindings.set(el, create(el, value ?? ({} as O)))
     },

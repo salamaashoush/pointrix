@@ -4,6 +4,8 @@ interface Runtime {
   /** Run `apply` with the result of `compute`, now and whenever it changes. */
   watch<T>(compute: () => T, apply: (value: T) => void): void
   onCleanup(fn: () => void): void
+  /** Whether a ref may call `onCleanup`, which then runs when its element goes. Solid 2 does not allow it. */
+  refCleanup: boolean
 }
 
 /** A ref callback that also carries the instance it created. */
@@ -17,7 +19,7 @@ export interface Handle<T> {
 export type Reactive<O> = O | (() => O)
 
 /** Adapter for frameworks where a component runs once and signals do the updating. */
-export function createSignalAdapter({ watch, onCleanup }: Runtime) {
+export function createSignalAdapter({ watch, onCleanup, refCleanup }: Runtime) {
   return function adapt<T, O extends object>(create: (el: HTMLElement, options: O) => Binding<T, O>) {
     return (options: Reactive<O> = {} as O): Handle<T> => {
       let binding: Binding<T, O> | null = null
@@ -38,6 +40,8 @@ export function createSignalAdapter({ watch, onCleanup }: Runtime) {
         drop()
         element = el ?? null
         sync()
+        // These frameworks never call a ref with null, and `Show` can remove an element long before its component goes.
+        if (el && refCleanup) onCleanup(() => el === element && handle(null))
       }
       if (typeof options === 'function') {
         watch(options as () => O, (value) => {

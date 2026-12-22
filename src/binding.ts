@@ -56,7 +56,7 @@ export function bind<T extends Bindable<O>, O extends object>(
   return {
     instance,
     update(next) {
-      if (next === latest) return
+      // The same object can come with new values: Svelte and Vue pass on state that was mutated.
       latest = next as Bag
       const now: Bag = {}
       const changed: Bag = {}

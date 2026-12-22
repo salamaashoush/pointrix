@@ -1,7 +1,7 @@
 // Run with `bun run bench:browser`. See bench-page.ts for what is measured.
 import { expect, test } from '@playwright/test'
 
-const RUNS = 3
+const RUNS = 5
 const FRAMES = 60
 const CASES = [
   { mode: 'drag', count: 200, libs: ['pointrix', 'interact.js', 'dnd-kit'] },

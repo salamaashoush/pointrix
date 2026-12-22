@@ -1,6 +1,6 @@
 // Pointer engine: tracking, arbitration between instances, frame batching
 
-import { find, listen, stop } from './dom'
+import { find, listen, safely, stop } from './dom'
 
 export interface Point {
   x: number
@@ -94,7 +94,13 @@ function runFrame(): void {
   frame = 0
   const pending = [...dirty]
   dirty.clear()
-  for (const instance of pending) instance.update()
+  for (const instance of pending) {
+    try {
+      instance.update()
+    } catch (e) {
+      reportError(e)
+    }
+  }
 }
 
 let limit = 0
@@ -114,7 +120,7 @@ let sentinel: PointerEvent | undefined
 const noEvent = () => (sentinel ??= new PointerEvent('pointermove'))
 
 /** Controls that need the pointer for themselves: a drag starting here would break typing and selection. */
-const EDITABLE = 'input, textarea, select, option, [contenteditable=""], [contenteditable="true"]'
+const EDITABLE = 'input, textarea, select, option, [contenteditable]:not([contenteditable="false"])'
 
 const VIRTUAL = -1
 
@@ -123,6 +129,8 @@ interface Registration {
   instances: Pointrix[]
   active: Pointrix | null
   listeners: AbortController[]
+  /** Its touchmove listener is there. */
+  guarded?: boolean
 }
 const registry = new WeakMap<HTMLElement, Registration>()
 
@@ -150,11 +158,15 @@ export class Pointrix {
   _forced = false
   _moved = false
   _enabled = true
+  _destroyed = false
+  /** True once `onStart` was called, so `onEnd` only follows a start. */
+  _told = false
   _holdTimer: ReturnType<typeof setTimeout> | undefined
   _holdEventTimer: ReturnType<typeof setTimeout> | undefined
   _lastTap = 0
   _lastTapTarget: EventTarget | null = null
   _listening: AbortController | undefined
+  _signal: AbortController | undefined
   _event = {} as InteractionEvent
 
   constructor(element: HTMLElement, options: PointrixOptions = {}, styled = true) {
@@ -174,43 +186,55 @@ export class Pointrix {
           dragstart: (e) => some((i) => i._pointers.length > 0) && e.preventDefault(),
         }),
       )
-      const { touchAction = 'none' } = this._options
-      // A host whose items refuse touch scrolling need not slow its own down.
-      if (styled || touchAction !== 'none') {
-        // touch-action is fixed when a touch starts. When it allows panning, only a
-        // touchmove listener that was already there can stop the scroll after a hold.
-        entry.listeners.push(
-          listen(
-            element,
-            {
-              touchmove: (e) =>
-                e.cancelable && some((i) => i._active && i._options.preventScroll !== false) && e.preventDefault(),
-            },
-            { passive: false },
-          ),
-        )
-      }
     }
     entry.instances.push(this)
+    this._guard()
     if (styled) styleSurface(element, this._options.touchAction)
 
     const { signal } = this._options
     // Later, because a subclass is not finished constructing yet.
     if (signal?.aborted) queueMicrotask(() => this.destroy())
-    else signal?.addEventListener('abort', () => this.destroy(), { once: true })
+    else if (signal) this._signal = listen(signal, { abort: () => this.destroy() })
+  }
+
+  /**
+   * touch-action is fixed when a touch starts. When it allows panning, only a
+   * touchmove listener that was already there can stop the scroll after a hold.
+   */
+  _guard(): void {
+    const { touchAction = 'none' } = this._options
+    const entry = registry.get(this._element)
+    // A host whose items refuse touch scrolling need not slow its own down.
+    if (!entry || entry.guarded || (!this._styled && touchAction === 'none')) return
+    entry.guarded = true
+    entry.listeners.push(
+      listen(
+        this._element,
+        {
+          touchmove: (e) =>
+            e.cancelable &&
+            entry.instances.some((i) => i._active && i._options.preventScroll !== false) &&
+            e.preventDefault(),
+        },
+        { passive: false },
+      ),
+    )
   }
 
   /** Decide which instance on an element takes a pointer. */
   static _route(entry: Registration, e: PointerEvent): void {
     for (const i of entry.instances) if (i._observer && i._accepts(e)) i._addPointer(e)
-    if (claimed.has(e) || entry.instances.some((i) => i._observer && i._active)) return
-    let taker = entry.active
+    if (claimed.has(e)) return
+    let taker = entry.instances.find((i) => i._observer && i._active) ?? entry.active
     if (!taker) {
       for (const i of entry.instances) {
         if (!i._observer && (!taker || i.priority > taker.priority) && i._accepts(e)) taker = i
       }
     }
-    if (taker?._addPointer(e)) claimed.add(e)
+    if (!taker) return
+    // Also when it has no use for another pointer: an outer element would drag it along.
+    claimed.add(e)
+    if (!taker._observer) taker._addPointer(e)
   }
 
   get enabled(): boolean {
@@ -257,6 +281,7 @@ export class Pointrix {
   /** Update options in place, with no teardown. Safe to call mid-interaction. */
   updateOptions(partial: Partial<PointrixOptions>): void {
     Object.assign(this._options, partial)
+    this._guard()
     if ('touchAction' in partial && this._styled) styleSurface(this._element, partial.touchAction)
   }
 
@@ -264,7 +289,7 @@ export class Pointrix {
   _onStart(_e: InteractionEvent): void {}
   _onMove(_e: InteractionEvent): void {}
   _onEnd(_e: InteractionEvent, _revert: boolean): void {}
-  _onPointer(): void {}
+  _onPointer(_cancelled = false): void {}
   _wants(_e: PointerEvent): boolean {
     return true
   }
@@ -272,14 +297,14 @@ export class Pointrix {
   _accepts(e: PointerEvent): boolean {
     const { mouseButtons, ignoreFrom, allowFrom } = this._options
     const target = e.target as Element
-    const editable = target.closest(EDITABLE)
+    // The path sees into components, where `target` is only the host.
+    const path = e.composedPath() as Element[]
+    const inside = path.slice(0, path.indexOf(this._element))
     return (
       this._enabled &&
       (mouseButtons ? !!(e.buttons & mouseButtons) : mouseButtons === 0 || e.button < 1) &&
       !(ignoreFrom && target.closest(ignoreFrom)) &&
-      (allowFrom
-        ? !!target.closest(allowFrom)
-        : !editable || editable === this._element || !this._element.contains(editable)) &&
+      (allowFrom ? !!target.closest(allowFrom) : !inside.some((el) => el.matches?.(EDITABLE))) &&
       this._wants(e)
     )
   }
@@ -317,6 +342,7 @@ export class Pointrix {
   /** Returns true if this instance took the pointer. */
   _addPointer(e: PointerEvent): boolean {
     if (this._virtual) this.cancel()
+    if (this._destroyed) return false
     if (this._pointers.length >= this._maxPointers) return false
     const { preventScroll, onHold, holdDuration = 600, holdDelay, threshold } = this._options
     if (preventScroll !== false) e.preventDefault()
@@ -324,6 +350,7 @@ export class Pointrix {
     const { x, y } = this.getOrigin()
     this._track(e.pointerId, e.clientX - x, e.clientY - y, e.timeStamp)
     this._onPointer()
+    if (!this._pointers.length) return true
 
     this._clearTimers()
     if (onHold) {
@@ -340,6 +367,11 @@ export class Pointrix {
   _pointerMove(e: PointerEvent): void {
     const pointer = this._pointers.find((p) => p.id === e.pointerId)
     if (!pointer) return
+    // The release went elsewhere: to a dialog, a context menu, or a handler that stopped it.
+    if (e.pointerType === 'mouse' && !e.buttons) {
+      this._pointerUp(e, true)
+      return
+    }
     const { current, start } = pointer
     let x = e.clientX
     let y = e.clientY
@@ -373,7 +405,7 @@ export class Pointrix {
     if (this._pointers.length > 1) {
       this._flush()
       this._pointers.splice(index, 1)
-      this._onPointer()
+      this._onPointer(cancelled)
       return
     }
     const tapped = !this._active && !cancelled && this._minPointers < 2
@@ -383,24 +415,30 @@ export class Pointrix {
 
     const { onTap, onDoubleTap, doubleTapDelay = 300 } = this._options
     onTap?.(event)
-    if (e.timeStamp - this._lastTap < doubleTapDelay && this._lastTapTarget === e.target) onDoubleTap?.(event)
+    const doubled = e.timeStamp - this._lastTap < doubleTapDelay && this._lastTapTarget === e.target
     this._lastTap = e.timeStamp
-    this._lastTapTarget = e.target
+    // A third tap starts over.
+    this._lastTapTarget = doubled ? null : e.target
+    if (doubled) onDoubleTap?.(event)
   }
 
   _start(e: PointerEvent): void {
     if (this._active || this._pointers.length < this._minPointers) return
-    if (limit && running >= limit) {
+    // A gesture takes the place of the drag that runs on its element.
+    const replaced = this._observer && registry.get(this._element)!.active?._active ? 1 : 0
+    if (limit && running - replaced >= limit) {
       this._release()
       return
     }
     if (this._observer) {
-      for (const other of registry.get(this._element)!.instances) if (!other._observer) other.cancel()
+      for (const other of registry.get(this._element)!.instances.filter((i) => !i._observer)) other.cancel()
+      // The end callback of the other one may have cancelled or destroyed us.
+      if (!this._pointers.length) return
     }
 
     this._clearTimers()
     this._active = true
-    this._moved = false
+    this._moved = this._told = false
     this._lastUpdate = 0
     this._lastMove = performance.now()
     running++
@@ -414,8 +452,10 @@ export class Pointrix {
     }
 
     const event = this._createEvent(e)
-    this._onStart(event)
-    this._options.onStart?.(event)
+    safely(() => this._onStart(event))
+    if (!this._active) return
+    this._told = true
+    safely(() => this._options.onStart?.(event))
   }
 
   /**
@@ -424,7 +464,10 @@ export class Pointrix {
    * such as a toolbar button.
    */
   startFromEvent(e: PointerEvent): void {
-    if (!this._active && this._addPointer(e)) this._start(e)
+    if (this._active || !this._enabled || !registry.get(this._element)?.instances.includes(this)) return
+    // The event may still bubble to the element, or have been there already.
+    claimed.add(e)
+    if (this._pointers.some((p) => p.id === e.pointerId) || this._addPointer(e)) this._start(e)
   }
 
   /** Drive the interaction with keys, from a point such as the element's centre. */
@@ -436,6 +479,7 @@ export class Pointrix {
   }
 
   _moveVirtual(dx: number, dy: number): void {
+    if (!this._virtual) return
     const { current } = this._pointers[0]
     current.x += dx
     current.y += dy
@@ -459,7 +503,7 @@ export class Pointrix {
 
   /** Apply movement that arrived since the last frame, so a quick release is not lost. */
   _flush(): void {
-    if (dirty.delete(this)) this.update()
+    if (dirty.delete(this)) safely(() => this.update())
   }
 
   _finish(e: PointerEvent, cancelled: boolean, revert: boolean): void {
@@ -481,13 +525,12 @@ export class Pointrix {
 
     const event = this._createEvent(e)
     event.cancelled = cancelled
-    if (this._moved && !this._virtual && this._options.preventClick !== false) this._swallowClick()
-    // Replaced, not emptied: the end event still shows the last pointer.
-    this._pointers = []
+    if (this._moved && !this._virtual && this._options.preventClick !== false) this._swallowClick(e === sentinel)
     this._release()
 
-    this._onEnd(event, revert)
-    if (cancelled) this._options.onCancel?.(event)
+    safely(() => this._onEnd(event, revert))
+    if (!this._told || this._destroyed) return
+    if (cancelled) safely(() => this._options.onCancel?.(event))
     this._options.onEnd?.(event)
   }
 
@@ -497,23 +540,29 @@ export class Pointrix {
     this._active = this._forced = this._virtual = false
     this._clearTimers()
     this._listening?.abort()
-    this._pointers.length = 0
+    // Replaced, not emptied: the end and tap events still show the last pointer.
+    this._pointers = []
     dirty.delete(this)
     const entry = registry.get(this._element)
     if (entry?.active === this) entry.active = null
   }
 
-  _swallowClick(): void {
+  /** @param held the pointer is still down, as after Escape, so the click comes whenever it is let go */
+  _swallowClick(held: boolean): void {
+    const soon = () => setTimeout(() => click.abort(), 50)
     const click = listen(
       this._element.ownerDocument,
       {
         click: (e) => {
-          if (this._element.contains(e.target as Node)) stop(e)
+          if (e.composedPath().includes(this._element)) stop(e)
         },
+        pointerup: soon,
+        pointercancel: soon,
+        pointerdown: () => click.abort(),
       },
       { capture: true },
     )
-    setTimeout(() => click.abort(), 50)
+    if (!held) soon()
   }
 
   _clearTimers(): void {
@@ -549,7 +598,7 @@ export class Pointrix {
     if (changed) {
       const event = this._createEvent(noEvent())
       this._onMove(event)
-      this._options.onMove?.(event)
+      if (this._active) this._options.onMove?.(event)
     }
   }
 
@@ -566,15 +615,17 @@ export class Pointrix {
   }
 
   destroy(): void {
+    this._destroyed = true
     this._release()
+    this._signal?.abort()
     const entry = registry.get(this._element)
     const index = entry?.instances.indexOf(this) ?? -1
     if (index < 0) return
     entry!.instances.splice(index, 1)
+    if (this._styled && !entry!.instances.some((i) => i._styled)) styleSurface(this._element)
     if (entry!.instances.length) return
     registry.delete(this._element)
     for (const l of entry!.listeners) l.abort()
-    if (this._styled) styleSurface(this._element)
   }
 }
 

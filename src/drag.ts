@@ -5,7 +5,7 @@ import type { InteractionEvent, PointrixOptions } from './nano'
 import type { Modifier, ModifierContext, Point } from './types'
 import { applyModifiers, prefersReducedMotion, runModifiers } from './types'
 import { arrow, clamp, find, inHandle, isGrip, listen, stop } from './dom'
-import { Space, readPlacement, writePlacement } from './space'
+import { Space, readPlacement, steady, writePlacement } from './space'
 import type { Placement } from './space'
 import { drops } from './drops'
 import { setDraggableAttrs, setDraggingAttrs, clearDraggableAttrs, announce, getMessages } from './aria'
@@ -69,7 +69,8 @@ interface Bounds {
 
 export class Draggable extends Pointrix {
   _drag: DragOptions
-  _place: Placement = { x: 0, y: 0, rest: '' }
+  /** Not a number until something needs it: the page, or an instance before this one, may have moved the element. */
+  _place: Placement = { x: NaN, y: NaN, rest: '' }
   _from: Point = { x: 0, y: 0 }
   _space = new Space()
   _bounds: Bounds | undefined
@@ -95,8 +96,15 @@ export class Draggable extends Pointrix {
     this.priority = 5
     this._maxPointers = 1
     this._setCursor('idle')
-    if (options.aria !== false) setDraggableAttrs(element)
+    this._describe()
     this._keys = listen(element, { keydown: (e) => this._keyDown(e), blur: () => this._endVirtual() })
+  }
+
+  _describe(): void {
+    const { aria, keyboard, handle } = this._drag
+    const el = this._element
+    if (aria === false) clearDraggableAttrs(el)
+    else setDraggableAttrs(el, keyboard !== false && isGrip(el, el, handle))
   }
 
   _setCursor(action: 'idle' | 'grab' | 'grabbing'): void {
@@ -123,9 +131,10 @@ export class Draggable extends Pointrix {
     if (e.key === ' ' || e.key === 'Enter') {
       if (this._virtual) {
         stop(e)
-        this._endVirtual()
+        if (!e.repeat) this._endVirtual()
       } else if (isGrip(e.target as Element, this._element, handle)) {
         stop(e)
+        if (e.repeat) return
         this._halt?.()
         const { left, top, width, height } = this.getRect()
         const { x, y } = this.getOrigin()
@@ -157,14 +166,27 @@ export class Draggable extends Pointrix {
         : 'nodeType' in bounds
           ? this.getRect(bounds)
           : bounds
-    const { scaleX, scaleY } = this._space
     const { x, y } = this._place
-    const x1 = ((region.left ?? -Infinity) - rect.left) / scaleX + x
-    const x2 = ((region.right ?? Infinity) - rect.right) / scaleX + x
-    const y1 = ((region.top ?? -Infinity) - rect.top) / scaleY + y
-    const y2 = ((region.bottom ?? Infinity) - rect.bottom) / scaleY + y
+    const space = this._space
+    const { scaleX, scaleY, _a, _b, _c, _d } = space
+    // Mirrored, or turned by a right angle, another side of the region limits each axis.
+    const square = Math.abs(_a * _b) + Math.abs(_c * _d) < 1e-6
+    // Finite, because a matrix turns infinity times zero into NaN.
+    const far = 1e9
+    const reach = (toX = far, toY = far, fromX: number, fromY: number) => {
+      const dx = clamp(toX, -far, far) - fromX
+      const dy = clamp(toY, -far, far) - fromY
+      return square ? space._invert(dx, dy) : { x: dx / scaleX, y: dy / scaleY }
+    }
+    const p = reach(region.left ?? -far, region.top ?? -far, rect.left, rect.top)
+    const q = reach(region.right, region.bottom, rect.right, rect.bottom)
     // An element larger than its region pans across it, so the limits swap.
-    return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }
+    return {
+      left: x + Math.min(p.x, q.x),
+      right: x + Math.max(p.x, q.x),
+      top: y + Math.min(p.y, q.y),
+      bottom: y + Math.max(p.y, q.y),
+    }
   }
 
   _fillContext(velocity: Point | undefined, dx: number, dy: number, pointer: Point | null): ModifierContext {
@@ -179,12 +201,25 @@ export class Draggable extends Pointrix {
     return c
   }
 
+  _startModifiers(): void {
+    const { modifiers } = this._drag
+    if (!modifiers?.length) return
+    const { width, height } = this.getRect()
+    const { scaleX, scaleY } = this._space
+    const c = this._fillContext(undefined, 0, 0, null)
+    c.element = this._element
+    c.startPosition = this.getPosition()
+    c.size = { width: width / scaleX, height: height / scaleY }
+    c.scale = { x: scaleX, y: scaleY }
+    runModifiers(modifiers, 'onStart', c)
+  }
+
   _onStart(e: InteractionEvent): void {
     const el = this._element
-    const { aria, modifiers, onDragStart, droppable, axis } = this._drag
+    const { aria, onDragStart, droppable, axis } = this._drag
     if (aria !== false) {
       setDraggingAttrs(el, true)
-      announce(getMessages().dragPickedUp)
+      announce(getMessages().dragPickedUp, el)
     }
 
     this._halt?.()
@@ -202,18 +237,9 @@ export class Draggable extends Pointrix {
     el.style.willChange = 'transform'
     this._bounds = this._findBounds()
 
-    if (modifiers?.length) {
-      const { width, height } = this.getRect()
-      const { scaleX, scaleY } = this._space
-      const c = this._fillContext(undefined, 0, 0, null)
-      c.element = el
-      c.startPosition = { x, y }
-      c.size = { width: width / scaleX, height: height / scaleY }
-      c.scale = { x: scaleX, y: scaleY }
-      runModifiers(modifiers, 'onStart', c)
-    }
+    this._startModifiers()
     onDragStart?.(this._toDragEvent(e, 0, 0))
-    if (droppable) drops.manager?.onDragStart(el)
+    if (droppable && this._active) drops.manager?.onDragStart(el)
   }
 
   _onMove(e: InteractionEvent): void {
@@ -257,35 +283,43 @@ export class Draggable extends Pointrix {
     const { _place: place, _from: from } = this
     const { velocity, current } = e.pointers[0]
     const { cancelled } = e
+    const { _axis: axis, _bounds: b } = this
+    // As positions are: in local pixels, and not along a locked axis.
+    const v = this._space._invert(velocity.x, velocity.y)
+    if (axis === 'y') v.x = 0
+    if (axis === 'x') v.y = 0
     this._space.release()
     this._setCursor('grab')
     el.style.willChange = ''
     if (aria !== false) {
       setDraggingAttrs(el, false)
-      announce(getMessages()[cancelled ? 'dragCancelled' : 'dragDropped'])
+      announce(getMessages()[cancelled ? 'dragCancelled' : 'dragDropped'], el)
     }
 
     const { x, y } = place
     const event = this._toDragEvent(e, x - from.x, y - from.y)
     if (modifiers?.length) {
-      const c = this._fillContext(velocity, x - from.x, y - from.y, null)
+      const c = this._fillContext(v, x - from.x, y - from.y, null)
       runModifiers(modifiers, 'onEnd', c)
-      if (!cancelled) Object.assign(place, c.position)
+      if (!cancelled) {
+        const { position } = c
+        place.x = b && position.x !== x ? clamp(position.x, b.left, b.right) : position.x
+        place.y = b && position.y !== y ? clamp(position.y, b.top, b.bottom) : position.y
+      }
     }
     if (revert) Object.assign(place, from)
     event.x = place.x
     event.y = place.y
 
-    if (droppable) {
-      if (cancelled) drops.manager?.onDragCancel(el)
-      else drops.manager?.onDragEnd(el, current, event, () => this.getRect())
-    }
+    if (droppable && !cancelled) drops.manager?.onDragEnd(el, current, event, () => this.getRect())
+    else drops.manager?.onDragCancel(el)
 
     let resting = true
-    if (place.x !== x || place.y !== y) resting = !this._glide()
-    else if (momentum && !cancelled && e.input === 'pointer') resting = !this._throw(velocity)
+    if (this._destroyed) resting = false
+    else if (place.x !== x || place.y !== y) resting = !this._glide()
+    else if (momentum && !cancelled && e.input === 'pointer') resting = !this._throw(v)
     onDragEnd?.(event)
-    if (resting) this._settle()
+    if (resting && !this._destroyed) this._settle()
   }
 
   _settle(): void {
@@ -320,13 +354,10 @@ export class Draggable extends Pointrix {
   }
 
   /** Keep moving with the speed of the release. Returns false if it was too slow for that. */
-  _throw(velocity: Point): boolean {
+  _throw(v: Point): boolean {
     const { momentum } = this._drag
     const { friction = 0.13, minSpeed = 5, minVelocity = 10 } = momentum === true ? {} : momentum || {}
-    const { _place: place, _bounds: b, _axis: axis } = this
-    const v = this._space._invert(velocity.x, velocity.y)
-    if (axis === 'y') v.x = 0
-    if (axis === 'x') v.y = 0
+    const { _place: place, _bounds: b } = this
     const slower = (limit: number) => Math.max(Math.abs(v.x), Math.abs(v.y)) <= limit
     if (prefersReducedMotion() || slower(minVelocity)) return false
 
@@ -355,8 +386,10 @@ export class Draggable extends Pointrix {
     }
     let frame = requestAnimationFrame(step)
     this._element.style.willChange = 'transform'
+    const unsteady = steady(this._element)
     this._halt = () => {
       cancelAnimationFrame(frame)
+      unsteady()
       this._halt = undefined
       this._element.style.willChange = ''
     }
@@ -387,22 +420,34 @@ export class Draggable extends Pointrix {
   }
 
   getPosition(): Point {
+    if (Number.isNaN(this._place.x)) readPlacement(this._element, this._place)
     return { x: this._place.x, y: this._place.y }
   }
 
-  /** Update drag options in place. Safe mid-interaction: they apply from the next move. */
+  /** Update drag options in place. Safe mid-interaction: they apply from the next move, `bounds` from the next drag. */
   updateOptions(partial: Partial<DragOptions>): void {
     super.updateOptions(partial)
+    const { modifiers } = this._drag
     Object.assign(this._drag, partial)
+    // Some run on their own, such as autoScroll, and would never stop.
+    if (this._active && this._drag.modifiers !== modifiers) {
+      runModifiers(modifiers, 'onEnd', this._context)
+      this._startModifiers()
+      this._invalidate()
+    }
     if (('cursorChecker' in partial || 'styleCursor' in partial) && !this._active) {
       if (this._drag.styleCursor === false) this._element.style.cursor = ''
       else this._setCursor('idle')
     }
+    if ('aria' in partial) this._describe()
   }
 
   destroy(): void {
-    const { droppable, aria } = this._drag
-    if (this._active && droppable) drops.manager?.onDragCancel(this._element)
+    const { aria, modifiers } = this._drag
+    if (this._active) {
+      runModifiers(modifiers, 'onEnd', this._context)
+      drops.manager?.onDragCancel(this._element)
+    }
     super.destroy()
     this._keys.abort()
     this._space.release()

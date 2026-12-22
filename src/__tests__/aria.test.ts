@@ -37,6 +37,25 @@ describe('announce()', () => {
     expect(region).toBeInstanceOf(HTMLElement)
   })
 
+  it('has its region ready before the first drag, and writes without touching the tree', () => {
+    const drag = new Draggable(createMockElement())
+    const region = document.querySelector('[aria-live]')!
+    const node = region.firstChild
+    announce('first')
+    announce('second')
+    expect(region.textContent).toBe('second')
+    expect(region.firstChild).toBe(node)
+    drag.destroy()
+  })
+
+  it('still speaks after a page translator replaced its text', () => {
+    announce('Picked up')
+    const region = document.querySelector('[aria-live]')!
+    region.replaceChildren(document.createElement('font'))
+    announce('Dropped')
+    expect(region.textContent).toBe('Dropped')
+  })
+
   it('sets aria-live="assertive" and aria-atomic="true"', () => {
     announce('test message')
 
@@ -228,9 +247,9 @@ describe('Sortable ARIA', () => {
   let instance: Sortable
 
   function createSortableContainer(itemCount = 3): { container: HTMLElement; items: HTMLElement[] } {
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const items: HTMLElement[] = []
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const children: HTMLElement[] = []
 
     for (let i = 0; i < itemCount; i++) {
       const item = document.createElement('div')
@@ -254,11 +273,11 @@ describe('Sortable ARIA', () => {
       } as DOMRect
       item.getBoundingClientRect = vi.fn().mockReturnValue(rect)
 
-      container.appendChild(item)
-      items.push(item)
+      parent.appendChild(item)
+      children.push(item)
     }
 
-    container.getBoundingClientRect = vi.fn().mockReturnValue({
+    parent.getBoundingClientRect = vi.fn().mockReturnValue({
       x: 0,
       y: 0,
       width: 200,
@@ -272,7 +291,7 @@ describe('Sortable ARIA', () => {
       },
     } as DOMRect)
 
-    return { container, items }
+    return { container: parent, items: children }
   }
 
   beforeEach(() => {

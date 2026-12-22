@@ -402,6 +402,56 @@ test.describe('sorting', () => {
     expect(await both()).toEqual(['DB', 'CA'])
     expect(await page.evaluate(() => document.activeElement!.id)).toBe('D')
   })
+
+  test('hidden items take no part in a sort', async ({ page }) => {
+    await page.evaluate(() => {
+      const ul = list('ABCDE')
+      ;(ul.children[2] as HTMLElement).hidden = true
+      window.moves = []
+      pointrix.sortable(ul, { onSort: (e: any) => window.moves.push([e.oldIndex, e.newIndex, e.items.length]) })
+    })
+    await press(page, 20, 20, [20, 28])
+    await frame(page)
+    expect(await page.evaluate(() => window.moves)).toEqual([])
+    await page.mouse.move(20, 105, { steps: 5 })
+    await page.mouse.up()
+    expect(await order(page)).toBe('BCDAE')
+    expect(await page.evaluate(() => window.moves.at(-1))).toEqual([0, 3, 5])
+    await page.waitForTimeout(250)
+    await page.focus('#D')
+    for (const key of ['Space', 'ArrowUp', 'Space']) await page.keyboard.press(key)
+    expect(await order(page)).toBe('DBCAE')
+  })
+
+  test('items added during a sort that changes nothing are picked up', async ({ page }) => {
+    await page.evaluate(() => (window.s = pointrix.sortable(list('ABC'))))
+    await press(page, 20, 20, [20, 28])
+    await page.evaluate(() => {
+      const li = document.createElement('li')
+      li.textContent = li.id = 'D'
+      document.querySelector('ul')!.append(li)
+    })
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    expect(await page.evaluate(() => window.s.getOrder().length)).toBe(4)
+    await page.waitForTimeout(250)
+    await press(page, 20, 140, [20, 15])
+    await page.mouse.up()
+    expect(await order(page)).toBe('DABC')
+  })
+
+  test('an item the app moves to an older list stays set up', async ({ page }) => {
+    await page.evaluate(() => {
+      const [older, newer] = [list('AB'), list('CD')]
+      pointrix.sortable(older)
+      pointrix.sortable(newer)
+      older.append(newer.children[0])
+    })
+    const c = page.locator('#C')
+    await expect(c).toHaveAttribute('aria-posinset', '3')
+    await expect(c).toHaveAttribute('aria-roledescription', 'sortable')
+    expect(await c.evaluate((el) => [el.style.touchAction, el.style.cursor])).toEqual(['none', 'grab'])
+  })
 })
 
 test.describe('touch', () => {

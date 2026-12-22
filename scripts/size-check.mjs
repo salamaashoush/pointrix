@@ -6,8 +6,8 @@ const cases = [
   ['drag', `export { draggable } from './dist/pointrix-drag.mjs'`, 8 * KB],
   ['drag, from the main entry', `export { draggable } from './dist/pointrix.mjs'`, 8 * KB],
   ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 6.5 * KB],
-  ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4.5 * KB],
-  ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 13 * KB],
+  ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4 * KB],
+  ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 11.5 * KB],
   [
     'drag, drop and sort',
     `export { draggable } from './dist/pointrix-drag.mjs'

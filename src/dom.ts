@@ -20,6 +20,20 @@ export function listen(target: EventTarget, handlers: Handlers, options?: AddEve
   return controller
 }
 
+/** Report what a callback throws and go on, so it cannot leave an interaction half finished. */
+export function safely(fn: () => void): void {
+  try {
+    fn()
+  } catch (e) {
+    reportError(e)
+  }
+}
+
+/** Add or remove the classes of an option, which may name several. */
+export function mark(el: Element | undefined, classes: string | undefined, on: boolean): void {
+  for (const name of classes?.split(' ') ?? []) if (name) el?.classList.toggle(name, on)
+}
+
 export function stop(e: Event): void {
   e.preventDefault()
   e.stopPropagation()
@@ -34,6 +48,7 @@ const NATIVE_CONTROLS = 'a[href], button, input, select, textarea, summary'
 
 /** Whether a key press on `target` may pick `item` up. */
 export function isGrip(target: Element, item: Element, handle?: string | HTMLElement): boolean {
+  if ((target as HTMLElement).isContentEditable) return false
   if (handle) return target === item || (typeof handle === 'string' ? target.matches(handle) : target === handle)
   return target === item && !target.matches(NATIVE_CONTROLS)
 }

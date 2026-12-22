@@ -14,6 +14,7 @@ import { createSignalAdapter } from './signals'
 const adapt = /* @__PURE__ */ createSignalAdapter({
   watch: (compute, apply) => createEffect(compute, (value) => apply(value)),
   onCleanup,
+  refCleanup: true,
 })
 
 export const createPointrix = /* @__PURE__ */ adapt(binders.pointrix)

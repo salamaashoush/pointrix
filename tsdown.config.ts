@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
 
 /**
@@ -24,6 +24,19 @@ function shortenInternals() {
   }
 }
 
+/** The declarations would go on promising the long names, which are not there at run time. */
+function hideInternals() {
+  const member =
+    /^  (?:\/\*\*(?:(?!\*\/)[^])*\*\/\n  )?(?:(?:private|protected|static|readonly|get|set) )*_[a-z]\w*\b[^]*?;\n(?=  [^\s}]|\})/gim
+  for (const f of readdirSync('dist')) {
+    if (!/\.d\.[mc]ts$/.test(f)) continue
+    const code = readFileSync(`dist/${f}`, 'utf8').replace(member, '')
+    const left = /^  (?:\w+ )*_[a-z]\w*/im.exec(code)
+    if (left) throw new Error(`dist/${f} still declares ${left[0].trim()}`)
+    writeFileSync(`dist/${f}`, code)
+  }
+}
+
 // One build for every entry. The parts they share, such as the drop zone
 // registry, become common chunks, so mixing sub-paths gives one copy of each.
 export default defineConfig({
@@ -46,6 +59,7 @@ export default defineConfig({
   dts: { sourcemap: false },
   minify: true,
   plugins: [shortenInternals()],
+  hooks: { 'build:done': hideInternals },
   fixedExtension: true,
   target: 'es2022',
   platform: 'browser',

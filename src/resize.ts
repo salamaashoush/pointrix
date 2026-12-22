@@ -3,7 +3,7 @@
 import { Pointrix } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
 import type { Modifier, ModifierContext, Point } from './types'
-import { applyModifiers, runModifiers } from './types'
+import { runModifiers } from './types'
 import { clamp, find, listen } from './dom'
 import { Space, readPlacement, writePlacement } from './space'
 import type { Placement } from './space'
@@ -60,8 +60,11 @@ export class Resizable extends Pointrix {
   _resize: ResizeOptions
   _place: Placement = { x: 0, y: 0, rest: '' }
   _from: Point = { x: 0, y: 0 }
-  _size: Size = { width: 0, height: 0 }
+  /** Not a number until something needs it, as nothing has been measured yet. */
+  _size: Size = { width: NaN, height: NaN }
   _startSize: Size = { width: 0, height: 0 }
+  /** Where the layout put the element at the start. */
+  _laid: Point = { x: 0, y: 0 }
   _startStyle = { width: '', height: '', transform: '' }
   _space = new Space()
   _edges: Edges | null = null
@@ -151,6 +154,7 @@ export class Resizable extends Pointrix {
     const { square, aspectRatio, modifiers, onResizeStart } = this._resize
     this._ratio = square ? 1 : aspectRatio === 'preserve' ? size.width / size.height : aspectRatio || 0
 
+    this._laid = { x: 0, y: 0 }
     el.style.willChange = 'width, height, transform'
     this._context = {
       element: el,
@@ -223,23 +227,39 @@ export class Resizable extends Pointrix {
     size.height = clamp(height, minH, maxH)
 
     // The edge that is not being dragged stays where it is, whatever the limits did to the size.
-    place.x = from.x + (f.left ? start.width : 0) - (f.left !== flipX ? size.width : 0)
-    place.y = from.y + (f.top ? start.height : 0) - (f.top !== flipY ? size.height : 0)
+    const fromRight = f.left !== flipX
+    const fromBottom = f.top !== flipY
+    place.x = from.x + (f.left ? start.width : 0) - (fromRight ? size.width : 0)
+    place.y = from.y + (f.top ? start.height : 0) - (fromBottom ? size.height : 0)
 
     if (modifiers?.length) {
       const origin = this.getOrigin()
-      const c = applyModifiers(
-        modifiers,
-        this._fillContext(velocity, moved, { x: current.x + origin.x, y: current.y + origin.y }),
-      )
+      const c = this._fillContext(velocity, moved, { x: current.x + origin.x, y: current.y + origin.y })
+      for (const modifier of modifiers) {
+        const { x, y } = c.position
+        const { width: w, height: h } = c.size!
+        modifier.modify(c)
+        // One that only knows sizes leaves it to us to keep the far edge in place.
+        if (fromRight && c.position.x === x) c.position.x += w - c.size!.width
+        if (fromBottom && c.position.y === y) c.position.y += h - c.size!.height
+      }
       Object.assign(place, c.position)
       Object.assign(size, c.size)
     }
 
-    const { style } = this._element
-    style.width = `${size.width}px`
-    style.height = `${size.height}px`
-    writePlacement(this._element, place)
+    const el = this._element
+    const laid = this._laid
+    laid.x -= el.offsetLeft || 0
+    laid.y -= el.offsetTop || 0
+    el.style.width = `${size.width}px`
+    el.style.height = `${size.height}px`
+    // Right-to-left, centred or right-aligned boxes do not grow to the right alone.
+    const { x, y } = place
+    place.x -= laid.x += el.offsetLeft || 0
+    place.y -= laid.y += el.offsetTop || 0
+    writePlacement(el, place)
+    place.x = x
+    place.y = y
     onResizeMove?.(this._toResizeEvent(e))
   }
 
@@ -273,16 +293,26 @@ export class Resizable extends Pointrix {
   }
 
   getSize(): Size {
+    if (Number.isNaN(this._size.width)) {
+      const { width, height } = getComputedStyle(this._element)
+      this._size = { width: parseFloat(width) || 0, height: parseFloat(height) || 0 }
+    }
     return { ...this._size }
   }
 
   /** Update resize options in place. Safe mid-interaction: limits apply from the next move. */
   updateOptions(partial: Partial<ResizeOptions>): void {
     super.updateOptions({ ...partial, threshold: 0 })
+    const { modifiers } = this._resize
     Object.assign(this._resize, partial)
+    if (this._active && this._edges && this._resize.modifiers !== modifiers) {
+      runModifiers(modifiers, 'onEnd', this._context)
+      runModifiers(this._resize.modifiers, 'onStart', this._context)
+    }
   }
 
   destroy(): void {
+    if (this._active) runModifiers(this._resize.modifiers, 'onEnd', this._context)
     super.destroy()
     this._hover.abort()
     this._space.release()

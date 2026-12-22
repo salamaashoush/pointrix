@@ -36,11 +36,15 @@ test.describe('Combined interactions', () => {
 
     // First: drag from center
     const c = center(before!)
-    await drag(page, c.x, c.y, 60, 40)
+    // To the left: Safari does not widen the page for a transform, so on a phone the edge could be out of reach.
+    const scrolled = await page.evaluate(() => visualViewport!.pageLeft)
+    await drag(page, c.x, c.y, -60, 40)
 
     const afterDrag = await el.boundingBox()
     expect(afterDrag).not.toBeNull()
-    expect(afterDrag!.x).toBeGreaterThan(before!.x + 30)
+    // Chrome narrows the page at once, and scrolls with it.
+    const narrowed = (await page.evaluate(() => visualViewport!.pageLeft)) - scrolled
+    expect(afterDrag!.x + narrowed).toBeLessThan(before!.x - 30)
     expect(afterDrag!.y).toBeGreaterThan(before!.y + 20)
 
     // Second: resize from right edge
