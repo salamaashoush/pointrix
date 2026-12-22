@@ -327,3 +327,69 @@ test('a draggable without names leaves those of the selection', async ({ page })
   await expect(page.locator('[data-name=a]')).toHaveRole('button')
   await expect(page.locator('[data-name=a]')).toHaveAttribute('tabindex', '0')
 })
+
+for (const drawn of [false, true])
+  test(`${drawn ? 'drawn' : 'element'} groups keep their angle, and those inside turn along`, async ({ page }) => {
+    await setup(page, { free: true }, drawn)
+    await page.evaluate(() => {
+      window.tilts = {}
+      window.g.updateOptions({
+        rotate: { handle: '.none' },
+        angle: (id: string) => window.tilts[id],
+        onGroupEnd: (e: any) => e.groups.forEach((g: any) => (window.tilts[g.group] = g.angle)),
+      })
+    })
+    /** The frame by its corners, which tell its size at any angle. */
+    const lies = () =>
+      page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('.frame')!
+        const m = new DOMMatrix(getComputedStyle(el).transform)
+        return [el.offsetWidth, el.offsetHeight, (Math.atan2(m.b, m.a) * 180) / Math.PI].map(Math.round)
+      })
+    await page.mouse.click(230, 130)
+    const before = await all(page)
+    const level = await lies()
+    await page.evaluate(() => window.g.setAngle(30))
+    // As close around as it was, and not the larger box around what is turned.
+    expect(await lies()).toEqual([level[0], level[1], 30])
+    expect(await page.evaluate(() => window.tilts)).toEqual({ in: 30, out: 30 })
+    await page.evaluate(() => window.sel.select([]))
+    await page.evaluate(() => window.sel.select(['b', 'c', 'd'].map((n) => window.things[n])))
+    expect(await lies()).toEqual([level[0], level[1], 30])
+
+    // Alone, the inner one lies at the same angle, and turns without the outer.
+    await page.evaluate(() => window.sel.into())
+    await page.evaluate(() => window.sel.select(['b', 'c'].map((n) => window.things[n])))
+    expect((await lies())[2]).toBe(30)
+    await page.evaluate(() => window.g.setAngle(50))
+    expect(await page.evaluate(() => window.tilts)).toEqual({ in: 50, out: 30 })
+    await page.evaluate(() => window.g.setAngle(30))
+
+    // Resized by its corner, it goes along its own sides, and the corner across stays.
+    await page.evaluate(() => window.sel.out())
+    const corner = (c: string) =>
+      page.locator(`.${c}`).evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2]
+      })
+    const [still, grip] = [await corner('nw'), await corner('se')]
+    const by = 80
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)]
+    await press(page, grip[0], grip[1], [Math.round(grip[0] + by * cos), Math.round(grip[1] + by * sin)])
+    await page.mouse.up()
+    const wide = await lies()
+    expect(Math.abs(wide[0] - level[0] - by)).toBeLessThan(2.5)
+    expect(Math.abs(wide[1] - level[1])).toBeLessThan(2.5)
+    expect(wide[2]).toBe(30)
+    const now = await corner('nw')
+    expect(Math.hypot(now[0] - still[0], now[1] - still[1])).toBeLessThan(1)
+
+    // Not a group: level. And back at 0, everything is as it was, only wider.
+    await page.evaluate(() => window.sel.select(['a', 'b', 'c', 'd'].map((n) => window.things[n])))
+    expect((await lies())[2]).toBe(0)
+    await page.evaluate(() => window.sel.select(['b', 'c', 'd'].map((n) => window.things[n])))
+    await page.evaluate(() => window.g.setAngle(0))
+    const last = await all(page)
+    expect(last.b[3]).toBeCloseTo(before.b[3], -1)
+    expect((await lies()).slice(2)).toEqual([0])
+  })

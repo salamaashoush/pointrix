@@ -8,7 +8,7 @@ import type { InteractionEvent } from './nano'
 import { Resizable } from './resize'
 import type { ResizeOptions } from './resize'
 import type { Scene } from './scene'
-import type { Selectable } from './select'
+import type { Selectable, Unit } from './select'
 import { Rotatable } from './rotate'
 import type { RotateOptions } from './rotate'
 import { extraOf, originOf, readAngle, readWritten, sizeOf, turned, writePlacement } from './space'
@@ -35,6 +35,8 @@ type Kind = 'move' | 'resize' | 'rotate' | 'arrange'
 export interface GroupEvent<T = HTMLElement> extends Partial<InteractionEvent> {
   kind: Kind
   items: Array<GroupItem<T>>
+  /** The angles that groups have now, those inside of others too. For the `angle` option. */
+  groups: Array<{ group: Unit; angle: number }>
 }
 
 export interface GroupOptions<T extends object = HTMLElement> {
@@ -47,6 +49,12 @@ export interface GroupOptions<T extends object = HTMLElement> {
   items?: () => Iterable<T>
   /** Where the items are, when they are drawn and not elements. Known already with a `selection`. */
   scene?: Scene<T>
+  /**
+   * How a group of the `selection` lies, in degrees. The frame then lies the same way, close around it, and its
+   * sides are resized along that. Keep it with your data from `groups` in the events. Without it, and around
+   * several things that are no group, the frame is always level.
+   */
+  angle?: (group: Unit) => number | undefined
   /** Those that keep their size when the frame is resized, and only go along, such as text or icons. */
   keepSize?: (item: T) => boolean
   /** No item gets smaller than this by resizing the frame (default 1). */
@@ -181,6 +189,8 @@ export class Group<T extends object = HTMLElement> {
   _members: Array<Member<T>> = []
   _start: Member | undefined
   _easing = false
+  /** The groups that are chosen as a whole, and how they lay at the start. */
+  _tilts: Array<[group: Unit, angle: number]> = []
   _following: (() => void) | undefined
 
   constructor(frame: HTMLElement, options: GroupOptions<T>) {
@@ -260,8 +270,9 @@ export class Group<T extends object = HTMLElement> {
   arrange(how: Arranger): void {
     if (this._start || !this._members.length) return
     const members = this._again()
+    this._findTilts()
     const tell = (name: 'onGroupStart' | 'onGroupMove' | 'onGroupEnd', items: Array<GroupItem<T>>) =>
-      this._group[name]?.({ kind: 'arrange', items })
+      this._group[name]?.(this._toEvent({ kind: 'arrange' }, items))
     tell('onGroupStart', members.map(this._itemOf))
     // A group among the chosen things counts as one.
     const { selection } = this._group
@@ -336,20 +347,60 @@ export class Group<T extends object = HTMLElement> {
     if (!all.length) return
     let shape: Shape = all[0]
     if (all.length > 1) {
-      const { x, y, width, height } = unite(all.map(boundsOf))
-      shape = { centre: { x: x + width / 2, y: y + height / 2 }, width, height, angle: 0 }
+      const angle = this._tilt()
+      // As if the page were turned back, where the box is a level one.
+      const back = rotation(-angle)
+      const { x, y, width, height } = unite(
+        all.map((m) => boundsOf({ ...m, centre: turned(back, m.centre.x, m.centre.y), angle: m.angle - angle })),
+      )
+      shape = { centre: turned(rotation(angle), x + width / 2, y + height / 2), width, height, angle }
     }
     this.rotate?.setPivot(0.5, 0.5)
     const me = read(frame)
     write({ ...me, place: { x: 0, y: 0, rest: '' }, extra: { x: 0, y: 0 } }, shape)
   }
 
+  /** How the frame lies, which only a group that is chosen alone decides. */
+  _tilt(): number {
+    const { selection, angle } = this._group
+    if (!angle || !selection?._select.parent) return 0
+    const [unit, more] = selection.units
+    return (more === undefined && unit !== undefined && angle(unit as Unit)) || 0
+  }
+
+  _findTilts(): void {
+    const { selection, angle } = this._group
+    const found = new Set<Unit>()
+    this._tilts = []
+    if (!angle || !selection?._select.parent) return
+    for (const { item } of this._members) for (const unit of selection._path(item).slice(1)) found.add(unit as Unit)
+    for (const unit of found)
+      if (selection._leaves(unit).every((it) => selection._chosen.has(it))) this._tilts.push([unit, angle(unit) ?? 0])
+  }
+
+  /** Turn all of it to an angle, as a field for it would. */
+  setAngle(angle: number): void {
+    if (this._start || !this.rotate || !this._members.length) return
+    this._members = this._again()
+    this._findTilts()
+    this._start = read(this.element)
+    this._tell('onGroupStart', { kind: 'rotate' }, this._members.map(this._itemOf))
+    this.rotate.setAngle(angle)
+    const items = this._apply('rotate')
+    this._tell('onGroupMove', { kind: 'rotate' }, items)
+    const end = this._toEvent({ kind: 'rotate' }, items)
+    this._start = undefined
+    this._group.onGroupEnd?.(end)
+    this.refresh()
+  }
+
   _begin(e: InteractionEvent, kind: Kind): void {
     this._ease('')
     this._members = this._again()
+    this._findTilts()
     this._start = read(this.element)
     if (kind === 'resize') this._guard()
-    this._group.onGroupStart?.(this._toEvent(e, kind, this._members.map(this._itemOf)))
+    this._tell('onGroupStart', { ...e, kind }, this._members.map(this._itemOf))
   }
 
   _itemOf = (m: Member<T>): GroupItem<T> => {
@@ -428,7 +479,7 @@ export class Group<T extends object = HTMLElement> {
   _follow(e: InteractionEvent, kind: Kind): void {
     if (!this._start) return
     const items = this._apply(kind)
-    this._group.onGroupMove?.(this._toEvent(e, kind, items))
+    this._tell('onGroupMove', { ...e, kind }, items)
   }
 
   _finish(e: InteractionEvent, kind: Kind): void {
@@ -436,8 +487,9 @@ export class Group<T extends object = HTMLElement> {
     // The frame may glide to where a modifier or Escape sent it.
     if (kind === 'move') this._ease(this.element.style.transition)
     const items = this._apply(kind)
+    const event = this._toEvent({ ...e, kind }, items)
     this._start = undefined
-    this._group.onGroupEnd?.(this._toEvent(e, kind, items))
+    this._group.onGroupEnd?.(event)
   }
 
   _ease(transition: string): void {
@@ -447,8 +499,22 @@ export class Group<T extends object = HTMLElement> {
     for (const { item } of this._members) (item as unknown as HTMLElement).style.transition = transition
   }
 
-  _toEvent(e: InteractionEvent, kind: Kind, items: Array<GroupItem<T>>): GroupEvent<T> {
-    return { ...e, kind, items }
+  _toEvent(from: Partial<InteractionEvent> & { kind: Kind }, items: Array<GroupItem<T>>): GroupEvent<T> {
+    const start = this._start?.angle ?? 0
+    const now = this._start ? this._now().angle : 0
+    const { x, y } = (from.kind === 'resize' && this.resize?._flipped) || { x: false, y: false }
+    const mirrored = x !== y ? -1 : 1
+    // Those inside lie to the frame as before, or the other way round in a mirror.
+    const groups = this._tilts.map(([unit, angle]) => ({ group: unit, angle: now + (angle - start) * mirrored }))
+    return { ...from, items, groups }
+  }
+
+  _tell(
+    name: 'onGroupStart' | 'onGroupMove',
+    from: Partial<InteractionEvent> & { kind: Kind },
+    items: Array<GroupItem<T>>,
+  ) {
+    this._group[name]?.(this._toEvent(from, items))
   }
 
   updateOptions(partial: Partial<GroupOptions<T>>): void {

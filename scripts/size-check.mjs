@@ -12,7 +12,7 @@ const cases = [
   ['rotate', `export { rotatable } from './dist/pointrix-rotate.mjs'`, 7.9 * KB],
   ['viewport', `export { viewport } from './dist/pointrix-viewport.mjs'`, 6 * KB],
   ['select', `export { selectable } from './dist/pointrix-select.mjs'`, 5.9 * KB],
-  ['group', `export { group } from './dist/pointrix-group.mjs'`, 16.7 * KB],
+  ['group', `export { group } from './dist/pointrix-group.mjs'`, 17 * KB],
   ['arrange', `export { align, distribute } from './dist/pointrix-arrange.mjs'`, 0.6 * KB],
   ['virtual', `export { virtualSortable } from './dist/pointrix-virtual.mjs'`, 10 * KB],
   ['native', `export { nativeDrop } from './dist/pointrix-native.mjs'`, 2.1 * KB],
@@ -39,7 +39,7 @@ const cases = [
     18.5 * KB,
   ],
   ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.7 * KB],
-  ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.7 * KB],
+  ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.8 * KB],
   ['everything', `export * from './dist/pointrix.mjs'`, 46 * KB],
 ]
 

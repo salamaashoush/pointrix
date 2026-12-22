@@ -152,6 +152,7 @@ function together_(root: HTMLElement): void {
     [tiles[1], 'first'],
     [tiles[2], 'first'],
   ])
+  const tilts = new Map<unknown, number>()
   let made = 0
   const selection = selectable($('.stage'), {
     items: '.tile',
@@ -165,6 +166,8 @@ function together_(root: HTMLElement): void {
   const snap = () => [when(() => grid.checked, snapGrid({ x: 20, y: 20 }))]
   group($('.around'), {
     selection,
+    angle: (id) => tilts.get(id),
+    onGroupEnd: ({ groups: turned }) => turned.forEach((g) => tilts.set(g.group, g.angle)),
     minItem: 24,
     drag: { modifiers: snap() },
     resize: {

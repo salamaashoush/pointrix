@@ -39,6 +39,7 @@
 - `aspectRatio` can be a function, so Shift can keep the proportions. Events have `shiftKey`, `altKey`, `ctrlKey` and `metaKey`, and pressing one updates the interaction at once.
 - `group` moves, resizes and turns several elements as one. With a `selection` it makes one box of all that is chosen, for grids, lines and limits alike.
 - `parent` of `selectable`, for groups that stay, also in one another: a double click goes in, Escape out.
+- A group keeps its angle with `angle`, and its frame stays close around it.
 - `snapGrid` works for resizing.
 - `virtualSortable` sorts lists that keep only the rows in view in the page.
 - `nativeDrop` and `nativeDrag`, for files and other windows.
