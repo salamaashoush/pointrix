@@ -96,6 +96,7 @@ function add(shape: Shape): Live {
       edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
       minWidth: 8,
       minHeight: 8,
+      fromPivot: (e) => e.originalEvent.altKey,
       modifiers: [align()],
       onResizeMove: read,
       onResizeEnd: save,
@@ -367,7 +368,7 @@ addEventListener('keydown', (e) => {
 const start: Array<Omit<Shape, 'id'>> = [
   { kind: 'box', x: 0, y: 0, width: 340, height: 440, angle: 0, color: '#ffcb1f' },
   { kind: 'oval', x: 60, y: 50, width: 220, height: 220, angle: 0, color: '#ff4b2b' },
-  { kind: 'box', x: 112, y: 176, width: 190, height: 74, angle: -18, color: '#2340ff' },
+  { kind: 'box', x: 161, y: 133, width: 190, height: 74, angle: -18, color: '#2340ff' },
   { kind: 'text', x: 36, y: 310, width: 270, height: 44, angle: 0, color: '#131316', text: 'Summer fair' },
   { kind: 'text', x: 36, y: 356, width: 270, height: 40, angle: 0, color: '#131316', text: 'Saturday, by the lake' },
   { kind: 'oval', x: 400, y: 40, width: 90, height: 90, angle: 0, color: '#7cc7ff' },

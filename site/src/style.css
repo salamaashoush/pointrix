@@ -623,7 +623,7 @@ pre.shiki {
 .turning .stage {
   display: grid;
   place-items: center;
-  min-height: 330px;
+  min-height: 350px;
   overflow: clip;
   background: #16161b;
   background-image: radial-gradient(#ffffff24 1.2px, transparent 1.2px);
@@ -680,22 +680,68 @@ pre.shiki {
 .grip.bottom {
   top: 100%;
 }
+/* Turns the shape, and hangs on it by a line. */
+.turner {
+  position: absolute;
+  left: 50%;
+  top: -40px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  outline: none;
+}
+.turner::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--yellow);
+  box-shadow: 0 0 0 1.5px #16161b;
+}
+.turner::after {
+  content: '';
+  position: absolute;
+  top: 31px;
+  width: 1.5px;
+  height: 25px;
+  background: #8fa0ff;
+}
+/* What it turns around. */
+.pivot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -18px;
+  outline: none;
+}
+.pivot::before {
+  content: '';
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(#fff 2.5px, #16161b99 3px);
+  box-shadow: 0 0 0 1.5px #16161b;
+}
+:is(.turner, .pivot):focus-visible::before {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
 .dial {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 10px 8px 0;
-  font-size: 15px;
-}
-.dial input {
-  flex: 1;
-  height: 40px;
-  accent-color: var(--text);
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 16px 8px 4px;
 }
 .dial output {
   font: 13px var(--mono);
-  width: 11.5em;
-  text-align: right;
+  color: var(--quiet);
 }
 
 /* Demo: puzzle */

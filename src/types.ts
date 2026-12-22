@@ -43,6 +43,8 @@ export interface ModifierContext {
   edges?: ActiveEdges
   size?: { width: number; height: number }
   startSize?: { width: number; height: number }
+  /** While resizing, the place that stays where it is, as shares of the size. */
+  anchor?: Point
   /** Pointer position in the viewport. Null when keys drive the interaction. */
   pointer?: Point | null
   /** How many screen pixels one local pixel covers, when an ancestor is scaled. */

@@ -117,6 +117,8 @@ test('cards move between lists, come in new, and go in the bin', async ({ page }
   await expect(list(2).locator('.card')).toHaveCount(3)
   await expect(list(2)).toContainText('Something new')
   await expect(board.locator('.new')).toHaveCount(1)
+  // Away from the edge of the screen, where a card that is held makes the page scroll.
+  await board.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await carry(page, list(2).getByText('Return the ladder'), board.locator('.bin'))
   await expect(list(2).locator('.card')).toHaveCount(2)
   await expect(page.locator('.pointrix-overlay')).toHaveCount(0)
@@ -144,6 +146,27 @@ test('the kite resizes from a handle, by hand and by key', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowRight')
   expect(await width()).toBe(before + 50)
   await expect(demo.locator('output')).toContainText(String(before + 50))
+})
+
+test('the kite turns around a pivot that can be moved, and resizes from it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('')
+  const demo = page.locator('[data-demo=resize]')
+  const says = demo.locator('output')
+  await expect(says).toHaveText('-18°, 170 × 190, pivot 50% 50%')
+  await carry(page, demo.locator('.pivot'), demo.locator('.grip.bottom.left'))
+  await expect(says).toHaveText('-18°, 170 × 190, pivot 0% 100%')
+  const pivot = await centre(demo.locator('.pivot'))
+  await carry(page, demo.locator('.turner'), demo.locator('.grip.right:not(.top, .bottom)'))
+  await expect(says).not.toContainText('-18°')
+  await demo.getByRole('radio', { name: 'The pivot' }).check({ force: true })
+  await demo.locator('.grip.top.right').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(says).toContainText('180 × 190')
+  const now = await centre(demo.locator('.pivot'))
+  expect(Math.hypot(now[0] - pivot[0], now[1] - pivot[1])).toBeLessThan(1.5)
+  await demo.locator('.pivot').dblclick()
+  await expect(says).toContainText('pivot 50% 50%')
 })
 
 test('the record grows with Ctrl and the wheel', async ({ page }) => {

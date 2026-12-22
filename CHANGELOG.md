@@ -34,6 +34,7 @@
 - `canvasDrag`, for what is drawn on a canvas or with WebGL.
 - `pointrix/sortable-core`, a sortable without auto-scroll.
 - `Sortable.grab(item)`.
+- A pivot: `rotatable` turns around it, `pivotHandle` lets people move it, and `resizable` can resize from it with `fromPivot`.
 - Resizing with the keyboard, for handles that are elements.
 - Turned and mirrored elements resize along their own sides. They used to pick the wrong edge and drift.
 - Keyboard control for `Draggable` and `Sortable`. The instructions for it were announced before, but it did not exist.

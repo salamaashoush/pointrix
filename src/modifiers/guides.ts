@@ -176,7 +176,7 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
       // Sorted once, so that a move looks at a few of them and not at all.
       for (const axis of ['x', 'y'] as const) lines[axis].sort((a, b) => a.at - b.at)
     },
-    modify({ position, startPosition, size, startSize, edges, element, scale }) {
+    modify({ position, startPosition, size, startSize, edges, anchor, element, scale }) {
       if (!start) return
       const sx = scale?.x ?? 1
       const sy = scale?.y ?? 1
@@ -207,16 +207,19 @@ export function guides({ targets, along, gaps, range = 6, onChange }: GuidesOpti
           by = toEven(boxes, across, at, length, across ? top : left, across ? height : width, range)
         }
         if (Math.abs(by) > range) continue
-        const local = by / (across ? sx : sy)
-        if (!high) position[axis] += local
-        if (edges) size![across ? 'width' : 'height'] += low ? -local : local
-        const grown = edges ? (low ? -by : by) : 0
+        const still = anchor?.[axis] ?? +!!low
+        // So much more length brings the edge there, while the anchor stays.
+        const grown = edges ? by / (own[0] - still) : 0
+        if (!Number.isFinite(grown)) continue
+        const moved = edges ? -still * grown : by
+        position[axis] += moved / (across ? sx : sy)
+        if (edges) size![across ? 'width' : 'height'] += grown / (across ? sx : sy)
         if (across) {
-          if (!high) left += by
+          left += moved
           width += grown
           onX = own
         } else {
-          if (!high) top += by
+          top += moved
           height += grown
           onY = own
         }

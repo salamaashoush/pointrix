@@ -29,8 +29,8 @@ sortable('#tasks', {
 - **It stays under the pointer.** Also inside parents that are scaled, turned, zoomed or scrolled. Elements keep their own rotation, and Escape puts them back.
 - **It works without a mouse.** Fingers, pens and the keyboard do the same things, and screen readers hear what happens.
 - **It is quick.** Sorting 1,000 items takes 0.84 ms of main thread per frame, next to 1.84 for SortableJS and 3.16 for dnd-kit. [How that was measured](docs/performance.md)
-- **You ship what you use.** 8.9 KB gzipped for dragging, 13.0 KB for sorting, 31.3 KB for everything.
-- **It is enough for an editor.** Handles that turn and resize, box selection, alignment lines, pan and zoom, and dragging on a canvas or in WebGL. With dragging, 16.3 KB. [See one](https://salamaashoush.github.io/pointrix/examples/design/)
+- **You ship what you use.** 9.0 KB gzipped for dragging, 13.1 KB for sorting, 32.7 KB for everything.
+- **It is enough for an editor.** Handles that turn and resize, box selection, alignment lines, pan and zoom, and dragging on a canvas or in WebGL. With dragging, 17.7 KB. [See one](https://salamaashoush.github.io/pointrix/examples/design/)
 - **It fits your framework.** React, Vue, Svelte, Solid and barq.
 
 [Choosing a library](docs/comparison.md) says when another one fits better.

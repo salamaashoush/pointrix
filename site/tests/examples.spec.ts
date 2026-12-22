@@ -54,6 +54,23 @@ test.describe('design tool', () => {
     expect((await middle(b))[1]).toBeCloseTo(other[1], 0)
   })
 
+  test('what was moved turns around its own centre, and Alt resizes from there', async ({ page }) => {
+    const box = shape(page, 6)
+    await pull(page, await middle(box), [900, 520])
+    const before = await middle(box)
+    await pull(page, await middle(page.locator('.knob')), [before[0] + 200, before[1]])
+    await expect(field(page, 'angle')).toHaveValue('90')
+    const turned = await middle(box)
+    expect(Math.hypot(turned[0] - before[0], turned[1] - before[1])).toBeLessThan(1.5)
+    await page.keyboard.down('Alt')
+    const [x, y] = await middle(page.locator('.handles .s.e'))
+    await pull(page, [x, y], [x - 30, y + 40])
+    await page.keyboard.up('Alt')
+    const grown = await middle(box)
+    expect(Math.hypot(grown[0] - before[0], grown[1] - before[1])).toBeLessThan(1.5)
+    expect(Number(await field(page, 'width').inputValue())).toBeGreaterThan(190)
+  })
+
   test('turns with the knob, and resizes what is turned', async ({ page }) => {
     await expect(field(page, 'angle')).toHaveValue('-18')
     const [cx, cy] = await middle(shape(page, 2))

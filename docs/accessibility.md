@@ -87,6 +87,7 @@ setMessages({
   handle: 'Griff',
   resized: (width, height) => `${width} mal ${height}`,
   turned: (degrees) => `${degrees} Grad`,
+  pivoted: (x, y) => `Drehpunkt ${x} % von links, ${y} % von oben`,
   item: (pos) => `Element ${pos}`,
 })
 ```

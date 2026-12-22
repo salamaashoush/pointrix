@@ -6,7 +6,7 @@ import type { Modifier, ModifierContext, Point } from './types'
 import { applyModifiers, prefersReducedMotion, runModifiers } from './types'
 import { clamp, find, inHandle, isGrip, keyAction, listen, mark, safely, stop } from './dom'
 import type { Keys } from './dom'
-import { Space, readPlacement, steady, writePlacement } from './space'
+import { Space, readPlacement, readWritten, steady, writePlacement } from './space'
 import type { Placement } from './space'
 import { coast } from './coast'
 import type { Momentum } from './coast'
@@ -515,6 +515,8 @@ export class Draggable extends Pointrix {
 
   getPosition(): Point {
     if (Number.isNaN(this._place.x)) this._read()
+    // Resizing or turning may have moved it since.
+    else if (!this._active && !this._halt && !this._drag.render) readWritten(this._element, this._place)
     return { x: this._place.x, y: this._place.y }
   }
 

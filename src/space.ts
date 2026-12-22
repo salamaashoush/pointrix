@@ -18,17 +18,22 @@ function computedTransform(el: HTMLElement): string {
   return `${m}`
 }
 
+/**
+ * What writePlacement wrote needs no rounding trip through a matrix, which cannot tell a
+ * translation from a perspective and which Firefox multiplies by CSS zoom.
+ */
+export function readWritten(el: HTMLElement, out: Placement): boolean {
+  const own = /^translate3d\((\S+)px, (\S+)px, 0(?:px)?\)(.*)/.exec(el.style.transform)
+  if (!own) return false
+  out.x = +own[1]
+  out.y = +own[2]
+  out.rest = own[3]
+  return true
+}
+
 /** Split the element's `transform` into its translation and everything else. */
 export function readPlacement(el: HTMLElement, out: Placement): Placement {
-  // What writePlacement wrote needs no rounding trip through a matrix, which cannot tell a
-  // translation from a perspective and which Firefox multiplies by CSS zoom.
-  const own = /^translate3d\((\S+)px, (\S+)px, 0(?:px)?\)(.*)/.exec(el.style.transform)
-  if (own && !el.getAnimations?.().length) {
-    out.x = +own[1]
-    out.y = +own[2]
-    out.rest = own[3]
-    return out
-  }
+  if (!el.getAnimations?.().length && readWritten(el, out)) return out
   const [, name, args] = /^(\w+)\((.+?)\)/.exec(computedTransform(el)) ?? []
   const n = args ? args.split(',').map(parseFloat) : []
   // Engines without layout echo an authored translate back instead of a matrix.
@@ -68,16 +73,29 @@ export interface Turn {
   origin: Point
 }
 
+/** The size of the element in its own pixels. SVG elements only have a computed one. */
+export function sizeOf(el: HTMLElement): Point {
+  const { width, height } = el.offsetWidth ? { width: '', height: '' } : getComputedStyle(el)
+  return { x: el.offsetWidth || parseFloat(width), y: el.offsetHeight || parseFloat(height) }
+}
+
+/** `transform-origin`, as shares of the size. */
+export function originOf(el: HTMLElement): Point {
+  const [x, y] = (getComputedStyle(el).transformOrigin || '').split(' ').map(parseFloat)
+  const size = sizeOf(el)
+  const share = (at: number, of: number) => (Number.isFinite(at / of) ? at / of : 0.5)
+  return { x: share(x, size.x), y: share(y, size.y) }
+}
+
 export function turnOf(el: HTMLElement, rest: string): Turn | null {
   if (!globalThis.DOMMatrix) return null
-  const { rotate, scale, transformOrigin, width, height } = getComputedStyle(el)
+  const { rotate, scale } = getComputedStyle(el)
   const around = set(rotate, rotation) + set(scale, (v) => ` scale(${v.split(' ', 2)})`)
   if (!around && !rest) return null
-  const [x, y] = transformOrigin.split(' ').map(parseFloat)
   return {
     undo: new DOMMatrix(around).inverse(),
     rest: new DOMMatrix(rest),
-    origin: { x: x / (el.offsetWidth || parseFloat(width)), y: y / (el.offsetHeight || parseFloat(height)) },
+    origin: originOf(el),
   }
 }
 

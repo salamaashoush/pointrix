@@ -25,6 +25,8 @@ export interface AriaMessages {
   /** The size after a handle was moved with the keyboard, in pixels. */
   resized: (width: number, height: number) => string
   turned: (degrees: number) => string
+  /** Where a pivot was moved to, in percent of the size. */
+  pivoted: (x: number, y: number) => string
   /** Stands in for the label of an item without text. */
   item: (position: number) => string
 }
@@ -47,6 +49,7 @@ const defaultMessages: AriaMessages = {
   handle: 'handle',
   resized: (width, height) => `${width} by ${height}`,
   turned: (degrees) => `${degrees} degrees`,
+  pivoted: (x, y) => `Pivot ${x}% across, ${y}% down`,
   item: (pos) => `Item ${pos}`,
 }
 
