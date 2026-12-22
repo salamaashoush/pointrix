@@ -606,41 +606,35 @@ test.describe('photo crop', () => {
     return f
   }
 
-  test('the frame keeps its ratio and stays inside, from every handle', async ({ page }) => {
-    for (const [name, ratio] of [
-      ['16:9', 16 / 9],
-      ['4:5', 0.8],
-    ] as const) {
-      await page.locator(`[value="${name}"]`).check({ force: true })
-      for (const grip of [
-        '.top.left',
-        '.top.right',
-        '.bottom.right',
-        '.bottom.left',
-        '.side.top',
-        '.side.right',
-        '.side.bottom',
-        '.side.left',
-      ]) {
-        const [x, y] = await middle(page.locator(`#frame ${grip}`))
-        const out = [
-          grip.includes('left') ? -900 : grip.includes('right') ? 900 : 0,
-          grip.includes('top') ? -900 : grip.includes('bottom') ? 900 : 0,
-        ]
-        // Far out, and a good way back in.
-        for (const by of [1, -0.12]) {
-          await page.mouse.move(x, y)
-          await page.mouse.down()
-          await page.mouse.move(x + out[0] * by, y + out[1] * by, { steps: 6 })
-          await frames(page)
-          const f = await inside(page)
-          expect(f.width / f.height).toBeCloseTo(ratio, 1)
-          await page.keyboard.press('Escape')
-          await page.mouse.up()
+  for (const [name, ratio] of [
+    ['16:9', 16 / 9],
+    ['4:5', 0.8],
+  ] as const)
+    for (const [kind, grips] of [
+      ['corner', ['.top.left', '.top.right', '.bottom.right', '.bottom.left']],
+      ['side', ['.side.top', '.side.right', '.side.bottom', '.side.left']],
+    ] as const)
+      test(`the frame keeps ${name} and stays inside, from every ${kind}`, async ({ page }) => {
+        await page.locator(`[value="${name}"]`).check({ force: true })
+        for (const grip of grips) {
+          const [x, y] = await middle(page.locator(`#frame ${grip}`))
+          const out = [
+            grip.includes('left') ? -900 : grip.includes('right') ? 900 : 0,
+            grip.includes('top') ? -900 : grip.includes('bottom') ? 900 : 0,
+          ]
+          // Far out, and a good way back in.
+          for (const by of [1, -0.12]) {
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + out[0] * by, y + out[1] * by, { steps: 6 })
+            await frames(page)
+            const f = await inside(page)
+            expect(f.width / f.height).toBeCloseTo(ratio, 1)
+            await page.keyboard.press('Escape')
+            await page.mouse.up()
+          }
         }
-      }
-    }
-  })
+      })
 
   test('straightens, and the result has no empty corner', async ({ page }) => {
     await page.locator('#dial').focus()
