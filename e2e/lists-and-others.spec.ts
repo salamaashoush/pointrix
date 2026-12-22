@@ -224,11 +224,11 @@ test('an item can be dropped where another has just been taken away', async ({ p
         }),
       )
     send('pointerdown', 50, 20, one.children[0])
-    send('pointermove', 350, 65)
+    send('pointermove', 350, 50)
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     // Both within one event, so nobody has been told of the first.
     document.getElementById('d')!.remove()
-    send('pointerup', 350, 65)
+    send('pointerup', 350, 50)
     await new Promise((r) => setTimeout(r, 400))
     return { errors, two: [...two.children].map((el) => el.id).join('') }
   })

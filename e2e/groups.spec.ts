@@ -320,3 +320,10 @@ test('text inside of an item can still be chosen and typed', async ({ page }) =>
   await expect(page.locator('input')).toBeFocused()
   expect((await all(page)).e.slice(0, 2)).toEqual([600, 400])
 })
+
+test('a draggable without names leaves those of the selection', async ({ page }) => {
+  await setup(page, { free: true })
+  await page.evaluate(() => pointrix.draggable(window.things.a, { aria: false }))
+  await expect(page.locator('[data-name=a]')).toHaveRole('button')
+  await expect(page.locator('[data-name=a]')).toHaveAttribute('tabindex', '0')
+})
