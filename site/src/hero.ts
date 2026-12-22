@@ -221,10 +221,18 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
     onDragEnd: () => (held = null),
   })
 
-  // Half as fine again as a plain screen, for smooth edges. Less where that is slow, which only trying can tell.
-  let share = 1
+  // Half as fine again as a plain screen, for smooth edges, and less where that is slow. It starts coarse,
+  // times one frame, and takes what fits.
+  const COARSE = 0.3
+  let share = COARSE
+  let timed = false
   let slow = 0
-  let still = prefersReducedMotion()
+  // Without a graphics card the page itself pays for every frame, so it only draws when something is dragged.
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const software = /swiftshader|llvmpipe|software/i.test(
+    String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+  )
+  let still = prefersReducedMotion() || software
   let frame = 0
   let last = 0
   let visible = true
@@ -318,6 +326,22 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
     gl!.uniform4fv(at.body, places)
     gl!.uniformMatrix3fv(at.turn, false, matrix)
     gl!.drawArrays(gl!.TRIANGLES, 0, 3)
+    if (!timed) {
+      timed = true
+      // Reading a pixel waits until all before it is drawn. The first frame also builds the shader.
+      const pixel = new Uint8Array(4)
+      const wait = () => gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, pixel)
+      wait()
+      const from = performance.now()
+      gl!.drawArrays(gl!.TRIANGLES, 0, 3)
+      wait()
+      const fits = COARSE * Math.sqrt(8 / Math.max(performance.now() - from, 0.1))
+      if (fits < COARSE) still = true
+      share = Math.max(0.15, Math.min(1, fits))
+      last = 0
+      wake()
+      return
+    }
     if (moving) wake()
     else last = 0
   }
