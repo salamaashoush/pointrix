@@ -1,22 +1,14 @@
 // Dragging things that are drawn: on a canvas, with WebGL, or anywhere else without elements
 
-import { find, listen } from './dom'
+import { find, keyAction, listen, stop } from './dom'
 import { Draggable } from './drag'
 import type { DragEvent, DragOptions } from './drag'
+import { PLAIN, Scene, toDrawing } from './scene'
+import type { Camera } from './scene'
 import { Space, toScreen, turned } from './space'
 import type { Placement } from './space'
 import type { Point } from './types'
 import { runModifiers } from './types'
-
-/** The numbers of a `DOMMatrix`, which can be passed as it is. */
-export interface Camera {
-  a: number
-  b: number
-  c: number
-  d: number
-  e: number
-  f: number
-}
 
 type Kept = 'axis' | 'grid' | 'momentum' | 'modifiers' | 'cursorChecker' | 'styleCursor' | 'signal'
 type Pointer = 'threshold' | 'holdDelay' | 'touchAction' | 'mouseButtons' | 'preventScroll' | 'onTap' | 'onDoubleTap'
@@ -25,11 +17,27 @@ export interface CanvasDragEvent<T> extends DragEvent {
   object: T
 }
 
+/** With a `Scene`, which knows what is where already. */
+export type SceneDragOptions<T> = Omit<CanvasDragOptions<T & Point>, 'pick' | 'place' | 'camera' | OwnEvents> & {
+  onDragStart?: (event: CanvasDragEvent<T>) => void
+  onDragMove?: (event: CanvasDragEvent<T>) => void
+  onDragEnd?: (event: CanvasDragEvent<T>) => void
+  onDragSettle?: (position: Point, object: T) => void
+  /**
+   * What an object is called. Each then has a button inside the canvas, which does not show but takes the focus:
+   * arrow keys move the object, further with Shift, and screen readers find it.
+   */
+  label?: (object: T) => string
+  /** An object got the focus, or null when that has left. Draw something around it. */
+  onFocus?: (object: T | null) => void
+}
+type OwnEvents = 'onDragStart' | 'onDragMove' | 'onDragEnd' | 'onDragSettle'
+
 export interface CanvasDragOptions<T extends Point> extends Pick<DragOptions, Kept | Pointer> {
   /** What is at a point, in your own coordinates. Null leaves the pointer to others, such as a `viewport`. */
   pick: (point: Point, event: PointerEvent) => T | null | undefined
-  /** Put it there, and draw. Momentum comes through here too. */
-  render: (position: Point, object: T) => void
+  /** Its new position, to write down. Then draw, best with `nextPaint(draw)`. Momentum comes through here too. */
+  place: (position: Point, object: T) => void
   /** From your coordinates to pixels of the canvas. Called when something is pressed. Default: they are the same. */
   camera?: () => Camera
   /** Where a position has to stay, in your coordinates. */
@@ -39,8 +47,6 @@ export interface CanvasDragOptions<T extends Point> extends Pick<DragOptions, Ke
   onDragEnd?: (event: CanvasDragEvent<T>) => void
   onDragSettle?: (position: Point, object: T) => void
 }
-
-const PLAIN: Camera = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
 
 /** A space with a camera between the canvas and what is drawn. */
 class Seen extends Space {
@@ -79,8 +85,23 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   _hover: AbortController
   _hovered: number | undefined
   _moved_to!: PointerEvent
+  /** Where the objects are, if someone keeps that. */
+  _scene: Scene<T> | undefined
+  _buttons = new Map<T, HTMLButtonElement>()
 
-  constructor(canvas: HTMLElement, options: CanvasDragOptions<T>) {
+  constructor(on: HTMLElement | Scene<T>, own: CanvasDragOptions<T> | SceneDragOptions<T>) {
+    const from = on instanceof Scene ? on : undefined
+    const canvas = from?.element ?? (on as HTMLElement)
+    const options = (
+      from
+        ? {
+            ...own,
+            pick: (_: Point, e: PointerEvent) => from.at(e.clientX, e.clientY),
+            place: (p: Point, object: T) => from.place(object, p),
+            camera: () => from.camera,
+          }
+        : own
+    ) as CanvasDragOptions<T>
     const tell = (name: 'onDragStart' | 'onDragMove' | 'onDragEnd') => (e: DragEvent) =>
       this._canvas[name]?.(Object.assign(e, { object: this.object! }))
     super(canvas, {
@@ -88,17 +109,22 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
       bounds: undefined,
       aria: false,
       keyboard: false,
-      render: (p) => this._canvas.render(p, this.object!),
+      render: (p) => this._canvas.place(p, this.object!),
       onDragStart: tell('onDragStart'),
       onDragMove: tell('onDragMove'),
       onDragEnd: tell('onDragEnd'),
       onDragSettle: (p) => this._canvas.onDragSettle?.(p, this.object!),
     })
     this._canvas = { ...options }
+    this._scene = from
     const space = new Seen()
     space._camera = () => this._canvas.camera?.() ?? PLAIN
     this._space = space
     this._setCursor('idle')
+    if (from && (own as SceneDragOptions<T>).label) {
+      from._watching.add(this._name)
+      this._name()
+    }
     this._hover = listen(canvas, {
       pointermove: (e) => {
         if (e.buttons || this._active) return
@@ -112,19 +138,55 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
     })
   }
 
+  /** Keep a button for every object, in drawing order. */
+  _name = (): void => {
+    const { label, onFocus } = this._canvas as unknown as SceneDragOptions<T>
+    const objects = this._scene!.objects
+    for (const [object, button] of this._buttons) {
+      if (objects.includes(object)) continue
+      button.remove()
+      this._buttons.delete(object)
+    }
+    let last: Element | null = null
+    for (const object of objects) {
+      let button = this._buttons.get(object)
+      if (!button) {
+        button = this._element.ownerDocument.createElement('button')
+        button.type = 'button'
+        button.addEventListener('focus', () => onFocus?.(object))
+        button.addEventListener('blur', () => onFocus?.(null))
+        button.addEventListener('keydown', (e) => this._nudge(e, object))
+        this._buttons.set(object, button)
+      }
+      const name = label!(object)
+      if (button.textContent !== name) button.textContent = name
+      // Only what is out of place is moved, as that takes the focus away.
+      const next: Element | null = last ? last.nextElementSibling : this._element.firstElementChild
+      if (next !== button) this._element.insertBefore(button, next)
+      last = button
+    }
+  }
+
+  _nudge(e: KeyboardEvent, object: T): void {
+    const step = keyAction(e, true)
+    if (!Array.isArray(step) || !this.grab(object)) return
+    stop(e)
+    const { grid } = this._drag
+    const far = e.shiftKey ? 50 : 10
+    this.moveBy(
+      step[0] * Math.max(far, grid?.x ?? 0) * this._space.scaleX,
+      step[1] * Math.max(far, grid?.y ?? 0) * this._space.scaleY,
+    )
+    this.release()
+  }
+
   _at(e: PointerEvent): T | null {
     return this._canvas.pick(this.toObjects(e.clientX, e.clientY), e) ?? null
   }
 
   /** Which point of your coordinates is at a point of the window. */
   toObjects(x: number, y: number): Point {
-    const el = this._element
-    const r = el.getBoundingClientRect()
-    const m = this._canvas.camera?.() ?? PLAIN
-    const px = ((x - r.left) * (el.offsetWidth || r.width)) / (r.width || 1) - el.clientLeft - m.e
-    const py = ((y - r.top) * (el.offsetHeight || r.height)) / (r.height || 1) - el.clientTop - m.f
-    const det = m.a * m.d - m.b * m.c
-    return { x: (m.d * px - m.c * py) / det, y: (m.a * py - m.b * px) / det }
+    return toDrawing(this._element, this._canvas.camera?.() ?? PLAIN, x, y)
   }
 
   /** Pick an object up without a pointer, for keys on whatever has your focus. */
@@ -153,7 +215,7 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
 
   _read(): void {
     this.object = this._aimed ?? this.object
-    const { x, y } = this.object!
+    const { x, y } = this._scene?.box(this.object!) ?? this.object!
     this._place = { x, y, rest: '' }
   }
 
@@ -165,11 +227,14 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   _startModifiers(): void {
     const { modifiers } = this._drag
     if (!modifiers?.length) return
-    const { width = 0, height = 0 } = this.object as { width?: number; height?: number }
+    const object = this.object!
+    const held = this._scene
+    const { width = 0, height = 0 } = (held?.box(object) ?? object) as { width?: number; height?: number }
     const c = this._fillContext(undefined, 0, 0, null)
     const { scaleX, scaleY } = this._space
     Object.assign(c, {
       element: this._element,
+      rect: held ? () => held.rect(object) : undefined,
       startPosition: { x: this._place.x, y: this._place.y },
       size: { width, height },
       scale: { x: scaleX, y: scaleY },
@@ -185,23 +250,27 @@ export class CanvasDrag<T extends Point = Point> extends Draggable {
   updateOptions(partial: Partial<CanvasDragOptions<T>> | Partial<DragOptions>): void {
     Object.assign(this._canvas, partial)
     // The rest is wired to us, and reads what is current.
-    const own = /^(pick|render|camera|bounds|on(Drag.*))$/
+    const own = /^(pick|place|camera|bounds|on(Drag.*))$/
     super.updateOptions(Object.fromEntries(Object.entries(partial).filter(([k]) => !own.test(k))))
   }
 
   destroy(): void {
     super.destroy()
     this._hover.abort()
+    this._scene?._watching.delete(this._name)
+    for (const button of this._buttons.values()) button.remove()
     if (this._hovered) cancelAnimationFrame(this._hovered)
   }
 }
 
-/** Drag what is drawn on a canvas, given itself or by selector. */
-export function canvasDrag<T extends Point>(
-  canvas: HTMLElement | string,
-  options: CanvasDragOptions<T>,
-): CanvasDrag<T> {
-  return new CanvasDrag(find(canvas), options)
+/** Drag what is drawn on a canvas, given itself or by selector, or what is in a `Scene`. */
+export function canvasDrag<T extends object>(scene: Scene<T>, options?: SceneDragOptions<T>): CanvasDrag<T & Point>
+export function canvasDrag<T extends Point>(canvas: HTMLElement | string, options: CanvasDragOptions<T>): CanvasDrag<T>
+export function canvasDrag(on: unknown, options: unknown = {}): CanvasDrag<any> {
+  return new CanvasDrag(on instanceof Scene ? on : find(on as HTMLElement), options as CanvasDragOptions<any>)
 }
 
+export { nextPaint } from './nano'
+export { scene, Scene } from './scene'
+export type { Box, Camera, SceneOptions } from './scene'
 export default canvasDrag

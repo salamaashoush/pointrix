@@ -1,17 +1,18 @@
-import type { Modifier, Point } from '../types'
+import { rectOf } from '../types'
+import type { Modifier, Placed, Point } from '../types'
 
 export interface SolidOptions {
-  /** What cannot be passed. Measured at every start. */
-  obstacles: () => Iterable<Element>
+  /** What cannot be passed: elements, or boxes on the screen. Measured at every start. */
+  obstacles: () => Iterable<Placed>
   /** How far to stay away, in pixels of the screen (default 0). */
   gap?: number
   /** Ran into one. Called again only after it has been away from it. */
-  onHit?: (obstacle: Element) => void
+  onHit?: (obstacle: Placed) => void
 }
 
 /** An obstacle as the corner of the dragged box sees it: grown by the size of that box. */
 interface Wall {
-  element: Element
+  element: Placed
   x: [from: number, to: number]
   y: [from: number, to: number]
 }
@@ -26,7 +27,7 @@ export function solid({ obstacles, gap = 0, onHit }: SolidOptions): Modifier {
   let walls: Wall[] = []
   let origin: Point = { x: 0, y: 0 }
   let at: Point = { x: 0, y: 0 }
-  let touching: Element | undefined
+  let touching: Placed | undefined
 
   /** The first wall on the way, how far that is as a share, and the side it is hit on. */
   const first = (to: Point) => {
@@ -53,15 +54,18 @@ export function solid({ obstacles, gap = 0, onHit }: SolidOptions): Modifier {
 
   return {
     name: 'solid',
-    onStart({ element }) {
-      const box = element.getBoundingClientRect()
+    onStart(context) {
+      const { element } = context
+      const box = rectOf(context)
       origin = { x: box.left, y: box.top }
       at = { ...origin }
       touching = undefined
       walls = []
       for (const el of obstacles()) {
-        if (el === element || element.contains(el) || el.contains(element)) continue
-        const r = el.getBoundingClientRect()
+        const isElement = 'nodeType' in el
+        if (isElement && (el === element || element.contains(el) || (!context.rect && el.contains(element)))) continue
+        const { left, top, width, height } = isElement ? el.getBoundingClientRect() : el
+        const r = new DOMRect(left, top, width, height)
         const wall: Wall = {
           element: el,
           x: [r.left - box.width - gap, r.right + gap],
@@ -78,7 +82,7 @@ export function solid({ obstacles, gap = 0, onHit }: SolidOptions): Modifier {
         x: origin.x + (position.x - startPosition.x) * s.x,
         y: origin.y + (position.y - startPosition.y) * s.y,
       }
-      let hit: Element | undefined
+      let hit: Placed | undefined
       // Against one, along it, and into a corner.
       for (let i = 0; i < 3; i++) {
         const found = first(to)

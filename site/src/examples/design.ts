@@ -1,5 +1,7 @@
 // A small design tool. Shapes are elements in a view that pans and zooms.
 import {
+  align as lineUp,
+  distribute,
   draggable,
   dropzone,
   group,
@@ -256,15 +258,23 @@ const around = group(frame, {
     },
   },
   onGroupMove({ items }) {
-    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    for (const { item, ...rect } of items) Object.assign(live.find((l) => l.el === item)!.shape, rect)
     showFields()
   },
   onGroupEnd({ items }) {
-    for (const { element, ...rect } of items) Object.assign(live.find((l) => l.el === element)!.shape, rect)
+    for (const { item, ...rect } of items) Object.assign(live.find((l) => l.el === item)!.shape, rect)
     // The frame is still being let go of.
     queueMicrotask(save)
   },
 })
+
+for (const button of document.querySelectorAll<HTMLElement>('[data-arrange]'))
+  button.addEventListener('click', () => {
+    const how = button.dataset.arrange!
+    if (how === 'across') around.arrange(distribute('x'))
+    else if (how === 'down') around.arrange(distribute('y'))
+    else around.arrange(lineUp(how as 'left'))
+  })
 
 /** Around several that were turned it lies level again. */
 function putFrame(): void {
@@ -277,6 +287,7 @@ function putFrame(): void {
 function showSelection(): void {
   shared = null
   board.classList.toggle('several', selection.selected.length > 1)
+  $('#arrange').hidden = selection.selected.length < 2
   putFrame()
   showLayers()
   showFields()

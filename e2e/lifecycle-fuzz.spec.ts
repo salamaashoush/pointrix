@@ -318,7 +318,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
                         holdDelay: o.holdDelay,
                         momentum: chance(0.4),
                         pick: () => (finding || chance(0.8) ? thing : null),
-                        render: ({ x, y }: any) => Object.assign(thing, { x, y }),
+                        place: ({ x, y }: any) => Object.assign(thing, { x, y }),
                         onDragStart: on('drag', 'start'),
                         onDragMove: on('drag', 'move'),
                         onDragEnd: on('drag', 'end'),

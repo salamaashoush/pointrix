@@ -294,6 +294,31 @@ test.describe('building blocks', () => {
     await expect(page.locator('.basket b')).toHaveText('1 here')
   })
 
+  test('what is only drawn is chosen, resized, lined up and moved by keys', async ({ page }) => {
+    await page.goto('docs/canvas/')
+    const demo = page.locator('[data-demo=drawing]')
+    await demo.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const frame = demo.locator('.handles')
+    const box = async () => (await frame.boundingBox())!
+    const before = await box()
+    await demo.getByRole('button', { name: 'Left', exact: true }).click()
+    // All three start at the left side of the first now, so the frame is as wide as the widest.
+    expect((await box()).width).toBeLessThan(before.width / 2)
+    await demo.locator('canvas button', { hasText: 'Pink disc' }).focus()
+    const disc = await box()
+    expect(Math.round(disc.width)).toBe(70)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Shift+ArrowLeft')
+    const moved = await box()
+    expect([Math.round(moved.x - disc.x), Math.round(moved.y - disc.y)]).toEqual([-50, 10])
+    const [x, y] = await centre(frame.locator('.s.e'))
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 60, y + 30, { steps: 6 })
+    await page.mouse.up()
+    expect((await box()).width).toBeGreaterThan(115)
+  })
+
   test('the frame turns what is chosen', async ({ page }) => {
     await page.goto('docs/group/')
     const demo = page.locator('[data-demo=group]')

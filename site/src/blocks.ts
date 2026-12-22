@@ -1,11 +1,16 @@
 // The demos of the building blocks. Each is about as short as the code beside it in the docs.
 import {
+  align,
   along,
+  canvasDrag,
+  distribute,
   draggable,
   group,
+  guides,
   nativeDrop,
   resizable,
   rotatable,
+  scene,
   selectable,
   solid,
   spring,
@@ -14,6 +19,7 @@ import {
   virtualSortable,
 } from 'pointrix'
 import type { Draggable } from 'pointrix'
+import { drawGuides } from './examples/lines'
 
 const html = (root: HTMLElement, source: string) => {
   root.innerHTML = source
@@ -80,7 +86,7 @@ function maze(root: HTMLElement): void {
     modifiers: [
       solid({
         obstacles: () => root.querySelectorAll('i'),
-        onHit: (wall) => wall.animate({ background: ['var(--red)', 'var(--text)'] }, 350),
+        onHit: (wall) => (wall as Element).animate({ background: ['var(--red)', 'var(--text)'] }, 350),
       }),
     ],
     onDragMove({ x, y }) {
@@ -234,4 +240,93 @@ function files(root: HTMLElement): void {
   })
 }
 
-export const BLOCKS = { sheet, curve, maze, trail, dial, panes, group: together_, rows, files }
+/** Nothing here is an element but the canvas, and the frame that lies over it. */
+function drawing(root: HTMLElement): void {
+  const buttons = [
+    ['left', 'Left'],
+    ['center', 'Centre'],
+    ['top', 'Top'],
+    ['middle', 'Middle'],
+    ['spread', 'Spread out'],
+  ]
+  const $ = html(
+    root,
+    `<div class="stage short drawn"><canvas aria-label="Shapes"></canvas>
+      <div class="handles">${['n w', 'n e', 's e', 's w'].map((c) => `<span class="${c}" aria-label="Resize"></span>`).join('')}<span class="knob" aria-label="Turn"></span></div><div class="marks" id="lines" aria-hidden="true"></div></div>
+      <div class="choices">${buttons.map(([value, text]) => `<button type="button" data-arrange="${value}">${text}</button>`).join('')}</div>`,
+  )
+  const canvas = $<HTMLCanvasElement>('canvas')
+  const context = canvas.getContext('2d')!
+  const shapes = [
+    { name: 'Red box', round: false, color: '#ff4a1f', x: 60, y: 60, width: 110, height: 80, angle: 0 },
+    { name: 'Blue disc', round: true, color: '#2b46ff', x: 230, y: 150, width: 90, height: 90, angle: 0 },
+    { name: 'Yellow card', round: false, color: '#ffbe1a', x: 370, y: 90, width: 90, height: 130, angle: 12 },
+    { name: 'Pink disc', round: true, color: '#ff93bd', x: 540, y: 50, width: 70, height: 70, angle: 0 },
+  ]
+  type Shape = (typeof shapes)[number]
+
+  const draw = () => {
+    const [w, h] = [canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio].map(Math.round)
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, w, h)
+    for (const s of shapes) {
+      context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
+      context.translate(s.x + s.width / 2, s.y + s.height / 2)
+      context.rotate((s.angle * Math.PI) / 180)
+      context.beginPath()
+      if (s.round) context.ellipse(0, 0, s.width / 2, s.height / 2, 0, 0, 7)
+      else context.roundRect(-s.width / 2, -s.height / 2, s.width, s.height, 14)
+      context.fillStyle = s.color
+      context.fill()
+    }
+  }
+  const drawn = scene<Shape>(canvas, { objects: () => shapes, draw })
+  const selection = selectable<Shape>($('.stage'), {
+    items: drawn,
+    ignoreFrom: '.handles',
+    onSelect: () => frame.refresh(),
+  })
+  const others = () => shapes.filter((s) => !selection.selected.includes(s)).map((s) => drawn.rect(s))
+  const snap = () => guides({ targets: others, onChange: drawGuides($('.marks')) })
+  canvasDrag(drawn, {
+    label: (s) => s.name,
+    onFocus: (s) => s && selection.select([s]),
+    modifiers: [snap(), together(() => selection.selected.map((s) => drawn.mover(s)))],
+    onDragMove: () => frame.refresh(),
+    onDragEnd: () => frame.refresh(),
+  })
+  const frame = group<Shape>($('.handles'), {
+    items: () => selection.selected,
+    scene: drawn,
+    drag: false,
+    resize: {
+      edges: { top: '.n', right: '.e', bottom: '.s', left: '.w' },
+      minWidth: 20,
+      minHeight: 20,
+      aspectRatio: (e) => e.shiftKey && 'preserve',
+      fromPivot: (e) => e.altKey || 'across',
+      modifiers: [snap()],
+    },
+    rotate: { handle: '.knob', snap: (e) => (e.shiftKey ? 15 : undefined) },
+  })
+  for (const button of root.querySelectorAll<HTMLElement>('[data-arrange]')) {
+    const how = button.dataset.arrange!
+    button.addEventListener('click', () => frame.arrange(how === 'spread' ? distribute('x') : align(how as 'left')))
+  }
+  selection.select(shapes.slice(0, 3))
+  new ResizeObserver(() => drawn.redraw()).observe(canvas)
+}
+
+export const BLOCKS = {
+  drawing,
+  sheet,
+  curve,
+  maze,
+  trail,
+  dial,
+  panes,
+  group: together_,
+  rows,
+  files,
+}

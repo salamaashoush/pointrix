@@ -22,14 +22,14 @@ Drag over an empty place to draw a box. A click chooses one thing, Shift adds or
 
 It takes [the options every interaction has](getting-started.md#options-every-interaction-has), and these:
 
-| Option          | Type                  | Default      | Description                                                       |
-| --------------- | --------------------- | ------------ | ----------------------------------------------------------------- |
-| `items`         | `string`              |              | CSS selector for what can be chosen                               |
-| `ignoreFrom`    | `string`              |              | Presses here do not choose, such as on handles inside an item     |
-| `selectedClass` | `string`              | `'selected'` | Class on what is chosen                                           |
-| `boxClass`      | `string`              |              | Class on the box. With one it has no colours of its own.          |
-| `hit`           | `'touch' \| 'inside'` | `'touch'`    | Whether the box takes what it touches, or only what is all inside |
-| `onSelect`      | `(elements) => void`  |              | What is chosen changed. In the order of the page.                 |
+| Option          | Type                  | Default      | Description                                                                          |
+| --------------- | --------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| `items`         | `string \| Scene`     |              | CSS selector for what can be chosen, or [a scene](canvas.md#a-scene) of drawn things |
+| `ignoreFrom`    | `string`              |              | Presses here do not choose, such as on handles inside an item                        |
+| `selectedClass` | `string`              | `'selected'` | Class on what is chosen                                                              |
+| `boxClass`      | `string`              |              | Class on the box. With one it has no colours of its own.                             |
+| `hit`           | `'touch' \| 'inside'` | `'touch'`    | Whether the box takes what it touches, or only what is all inside                    |
+| `onSelect`      | `(elements) => void`  |              | What is chosen changed. In the order of the page.                                    |
 
 ## Methods
 

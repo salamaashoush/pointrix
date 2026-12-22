@@ -4,6 +4,7 @@ import {
   dropzone,
   gesturable,
   lists,
+  nextPaint,
   overlay,
   canvasDrag,
   resizable,
@@ -378,8 +379,11 @@ function circles(root: HTMLElement): void {
     radius: 34 + (i % 3) * 9,
   }))
   const draw = () => {
-    canvas.width = canvas.clientWidth * devicePixelRatio
-    canvas.height = canvas.clientHeight * devicePixelRatio
+    const [w, h] = [canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio].map(Math.round)
+    // A new size makes a new buffer, which is not for every frame.
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, w, h)
     context.scale(devicePixelRatio, devicePixelRatio)
     for (const c of all) {
       context.beginPath()
@@ -392,10 +396,10 @@ function circles(root: HTMLElement): void {
     momentum: true,
     touchAction: 'pan-y',
     pick: ({ x, y }) => [...all].reverse().find((c) => Math.hypot(c.x - x, c.y - y) < c.radius),
-    render: ({ x, y }, c) => {
+    place: ({ x, y }, c) => {
       c.x = Math.max(c.radius, Math.min(canvas.clientWidth - c.radius, x))
       c.y = Math.max(c.radius, Math.min(canvas.clientHeight - c.radius, y))
-      draw()
+      nextPaint(draw)
     },
   })
   new ResizeObserver(draw).observe(canvas)

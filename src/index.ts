@@ -1,6 +1,6 @@
 // Full pointrix bundle with all features
 
-export { pointrix, Pointrix, monitor, setMaxInteractions, getActiveInteractionCount } from './nano'
+export { pointrix, Pointrix, monitor, setMaxInteractions, getActiveInteractionCount, nextPaint } from './nano'
 export type { ByPointer, Monitor, Point, PointerState, InteractionEvent, PointrixOptions } from './nano'
 
 export { draggable, Draggable } from './drag'
@@ -34,7 +34,13 @@ export { selectable, Selectable } from './select'
 export type { SelectOptions } from './select'
 
 export { canvasDrag, CanvasDrag } from './canvas'
-export type { Camera, CanvasDragEvent, CanvasDragOptions } from './canvas'
+export type { CanvasDragEvent, CanvasDragOptions, SceneDragOptions } from './canvas'
+
+export { scene, Scene } from './scene'
+export type { Box, Camera, SceneOptions } from './scene'
+
+export { align, distribute } from './arrange'
+export type { Arranger, Bounds, Side } from './arrange'
 
 export { group, Group } from './group'
 export type { GroupEvent, GroupItem, GroupOptions } from './group'
@@ -54,7 +60,7 @@ export type { Swipe } from './swipe'
 export type { Momentum } from './coast'
 export type { KeyAction, Keys } from './dom'
 
-export type { Modifier, ModifierContext, ActiveEdges, Rect } from './types'
+export type { Modifier, ModifierContext, ActiveEdges, Placed, Rect } from './types'
 export { applyModifiers, prefersReducedMotion } from './types'
 
 export * from './modifiers/index'

@@ -1,3 +1,4 @@
+import { rectOf } from '../types'
 import type { Modifier, ModifierContext, Point } from '../types'
 
 export interface AlongOptions {
@@ -20,7 +21,7 @@ export interface Along extends Modifier {
 
 const STEPS = 240
 
-function pointsOf(path: AlongOptions['path'], element: HTMLElement, from: Point, scale: Point): Point[] {
+function pointsOf(path: AlongOptions['path'], box: () => DOMRect, from: Point, scale: Point): Point[] {
   const read = (at: (share: number) => Point) => Array.from({ length: STEPS + 1 }, (_, i) => at(i / STEPS))
   if (typeof path === 'function') return read(path)
   if (typeof path === 'string') {
@@ -30,7 +31,7 @@ function pointsOf(path: AlongOptions['path'], element: HTMLElement, from: Point,
     return read((share) => shape.getPointAtLength(share * length))
   }
   const toScreen = path.getScreenCTM()!
-  const { left, top, width, height } = element.getBoundingClientRect()
+  const { left, top, width, height } = box()
   const length = path.getTotalLength()
   return read((share) => {
     const p = path.getPointAtLength(share * length).matrixTransform(toScreen)
@@ -81,8 +82,9 @@ export function along({ path, onProgress }: AlongOptions): Along {
     return { point: { x: a.x + x * share, y: a.y + y * share }, progress: (i + share) / STEPS }
   }
 
-  const start = ({ element, startPosition, scale }: Pick<ModifierContext, 'element' | 'startPosition' | 'scale'>) => {
-    points = pointsOf(path, element, startPosition, scale ?? { x: 1, y: 1 })
+  const start = (context: Pick<ModifierContext, 'element' | 'rect' | 'startPosition' | 'scale'>) => {
+    const { startPosition, scale } = context
+    points = pointsOf(path, () => rectOf(context), startPosition, scale ?? { x: 1, y: 1 })
     closed = gap(points[0], points[STEPS]) < 1
     at = nearest(startPosition, 0, STEPS)
   }

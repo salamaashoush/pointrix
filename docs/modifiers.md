@@ -74,9 +74,9 @@ Snap individual edges to target positions during resize. Targets: `{left?, top?,
 
 ### `guides({ targets, along?, gaps?, centers?, box?, range?, onChange? })`
 
-Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `gaps` also finds equal distances, and `centers: false` leaves the middles out. See [alignment lines](selectable.md#alignment-li
+Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `targets` are elements, or boxes on the screen. `gaps` also finds equal distances, and `centers: false` leaves the middles out. See [alignment lines](selectable.md#alignment-li
 
-Something turned aligns by the box around it when it is dragged, and by the corner or the side that is pulled when it is resized. For round shapes give `box`, a function that returns what is seen of an element, as the corners of a turned circle are empty.
+Something turned aligns by the box around it when it is dragged, and by the corner or the side that is pulled when it is resized. For round shapes for elements give `box`, a function that returns what is seen of an element, as the corners of a turned circle are empty.
 nes).
 
 ### `together(others)`

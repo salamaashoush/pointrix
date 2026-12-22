@@ -150,6 +150,24 @@ test.describe('design tool', () => {
     await expect(page.locator('#pivot')).toHaveAttribute('aria-pressed', 'false')
   })
 
+  test('lines up and spreads out several, and undoes it', async ({ page }) => {
+    const all = [5, 6, 2].map((i) => shape(page, i))
+    await expect(page.locator('#arrange')).toBeHidden()
+    await all[0].click()
+    for (const other of all.slice(1)) await other.click({ modifiers: ['Shift'] })
+    const boxes = () => Promise.all(all.map(async (s) => (await s.boundingBox())!))
+    const before = await boxes()
+    await page.getByRole('button', { name: 'Align right' }).click()
+    const right = (await boxes()).map((b) => b.x + b.width)
+    for (const r of right) expect(r).toBeCloseTo(Math.max(...before.map((b) => b.x + b.width)), 0)
+    await page.keyboard.press('Control+z')
+    for (const [i, b] of (await boxes()).entries()) expect(b.x).toBeCloseTo(before[i].x, 0)
+    await page.getByRole('button', { name: 'Spread out across' }).click()
+    const sorted = (await boxes()).sort((a, b) => a.x - b.x)
+    const gaps = [sorted[1].x - sorted[0].x - sorted[0].width, sorted[2].x - sorted[1].x - sorted[1].width]
+    expect(gaps[0]).toBeCloseTo(gaps[1], 0)
+  })
+
   test('resizes several at once, and undoes it', async ({ page }) => {
     const [a, b] = [shape(page, 5), shape(page, 6)]
     await a.click()

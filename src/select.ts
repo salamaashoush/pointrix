@@ -3,30 +3,31 @@
 import { find, listen, mark } from './dom'
 import { Pointrix } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
+import type { Scene } from './scene'
 
-export interface SelectOptions extends PointrixOptions {
-  /** CSS selector for what can be chosen. */
-  items: string
+export interface SelectOptions<T extends object = HTMLElement> extends PointrixOptions {
+  /** What can be chosen: a CSS selector, or a `scene` of drawn things. */
+  items: string | Scene<T>
   /** Class on what is chosen (default 'selected'). */
   selectedClass?: string
   /** Class on the box. With one it has no colours of its own. */
   boxClass?: string
   /** Whether the box takes what it touches (default), or only what is all inside. */
   hit?: 'touch' | 'inside'
-  onSelect?: (items: HTMLElement[]) => void
+  onSelect?: (items: T[]) => void
 }
 
-export class Selectable extends Pointrix {
-  _select: SelectOptions
-  _chosen = new Set<HTMLElement>()
-  _before = new Set<HTMLElement>()
+export class Selectable<T extends object = HTMLElement> extends Pointrix {
+  _select: SelectOptions<T>
+  _chosen = new Set<T>()
+  _before = new Set<T>()
   _box: HTMLElement | undefined
-  _rects: Array<[HTMLElement, DOMRect]> = []
+  _rects: Array<[T, DOMRect]> = []
   _clicks: AbortController
   /** Pressed with Shift while it was chosen. */
-  _leaving: HTMLElement | undefined
+  _leaving: T | undefined
 
-  constructor(element: HTMLElement, options: SelectOptions) {
+  constructor(element: HTMLElement, options: SelectOptions<T>) {
     super(element, {
       ...options,
       onTap: (e) => {
@@ -63,11 +64,26 @@ export class Selectable extends Pointrix {
     )
   }
 
-  _itemAt(e: Event): HTMLElement | null {
+  _itemAt(e: MouseEvent): T | null {
     const target = e.target as Element
     const { items, ignoreFrom } = this._select
-    const item = ignoreFrom && target.closest(ignoreFrom) ? null : target.closest<HTMLElement>(items)
-    return item && this._element.contains(item) ? item : null
+    if (ignoreFrom && target.closest(ignoreFrom)) return null
+    if (typeof items !== 'string') return items.at(e.clientX, e.clientY)
+    const item = target.closest<HTMLElement>(items)
+    return item && this._element.contains(item) ? (item as unknown as T) : null
+  }
+
+  _all(): Array<[T, DOMRect]> {
+    const { items } = this._select
+    if (typeof items !== 'string') return items.objects.map((o) => [o, items.rect(o)])
+    return Array.from(this._element.querySelectorAll<HTMLElement>(items), (el) => [
+      el as unknown as T,
+      el.getBoundingClientRect(),
+    ])
+  }
+
+  _mark(item: T, on: boolean, name = this._select.selectedClass ?? 'selected'): void {
+    if (typeof this._select.items === 'string') mark(item as unknown as HTMLElement, name, on)
   }
 
   _wants(e: PointerEvent): boolean {
@@ -76,10 +92,7 @@ export class Selectable extends Pointrix {
 
   _onStart(e: InteractionEvent): void {
     this._before = new Set(this._chosen)
-    this._rects = Array.from(this._element.querySelectorAll<HTMLElement>(this._select.items), (el) => [
-      el,
-      el.getBoundingClientRect(),
-    ])
+    this._rects = this._all()
     const { boxClass } = this._select
     const box = (this._box = document.createElement('div'))
     box.ariaHidden = 'true'
@@ -118,38 +131,42 @@ export class Selectable extends Pointrix {
     if (revert) this.select([...this._before])
   }
 
-  /** What is chosen, in the order of the page. */
-  get selected(): HTMLElement[] {
-    return [...this._chosen].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+  /** What is chosen, in the order of the page or of the drawing. */
+  get selected(): T[] {
+    const { items } = this._select
+    if (typeof items !== 'string') return items.objects.filter((o) => this._chosen.has(o))
+    const { DOCUMENT_POSITION_FOLLOWING: after } = Node
+    return [...this._chosen].sort((a, b) =>
+      (a as unknown as Node).compareDocumentPosition(b as unknown as Node) & after ? -1 : 1,
+    )
   }
 
   /** Choose these, and nothing else. */
-  select(items: Iterable<HTMLElement>): void {
+  select(items: Iterable<T>): void {
     const next = new Set(items)
-    const { selectedClass = 'selected', onSelect } = this._select
     let changed = false
-    for (const el of this._chosen) {
-      if (next.has(el)) continue
-      mark(el, selectedClass, false)
+    for (const it of this._chosen) {
+      if (next.has(it)) continue
+      this._mark(it, false)
       changed = true
     }
-    for (const el of next) {
-      if (this._chosen.has(el)) continue
-      mark(el, selectedClass, true)
+    for (const it of next) {
+      if (this._chosen.has(it)) continue
+      this._mark(it, true)
       changed = true
     }
     this._chosen = next
-    if (changed) onSelect?.(this.selected)
+    if (changed) this._select.onSelect?.(this.selected)
   }
 
   /** Add one, or take it out. */
-  toggle(item: HTMLElement): void {
+  toggle(item: T): void {
     const next = new Set(this._chosen)
     if (!next.delete(item)) next.add(item)
     this.select(next)
   }
 
-  updateOptions(partial: Partial<SelectOptions>): void {
+  updateOptions(partial: Partial<SelectOptions<T>>): void {
     const { onTap: _, ...rest } = partial
     super.updateOptions(rest)
     const was = this._select.selectedClass ?? 'selected'
@@ -157,8 +174,8 @@ export class Selectable extends Pointrix {
     const now = this._select.selectedClass ?? 'selected'
     if (was === now) return
     for (const el of this._chosen) {
-      mark(el, was, false)
-      mark(el, now, true)
+      this._mark(el, false, was)
+      this._mark(el, true, now)
     }
   }
 
@@ -166,13 +183,16 @@ export class Selectable extends Pointrix {
     super.destroy()
     this._box?.remove()
     this._clicks.abort()
-    for (const el of this._chosen) mark(el, this._select.selectedClass ?? 'selected', false)
+    for (const el of this._chosen) this._mark(el, false)
     this._chosen.clear()
   }
 }
 
 /** Let the things in an element be chosen, given itself or by selector. */
-export function selectable(element: HTMLElement | string, options: SelectOptions): Selectable {
+export function selectable<T extends object = HTMLElement>(
+  element: HTMLElement | string,
+  options: SelectOptions<T>,
+): Selectable<T> {
   return new Selectable(find(element), options)
 }
 

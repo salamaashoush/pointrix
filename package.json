@@ -208,6 +208,16 @@
         "default": "./dist/pointrix-group.cjs"
       }
     },
+    "./arrange": {
+      "import": {
+        "types": "./dist/pointrix-arrange.d.mts",
+        "default": "./dist/pointrix-arrange.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-arrange.d.cts",
+        "default": "./dist/pointrix-arrange.cjs"
+      }
+    },
     "./virtual": {
       "import": {
         "types": "./dist/pointrix-virtual.d.mts",

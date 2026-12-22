@@ -43,18 +43,47 @@ Items that are turned cannot lean, so when the group is stretched, each of their
 
 ## Options
 
-| Option         | Type                          | Default | Description                                                                                       |
-| -------------- | ----------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `items`        | `() => Iterable<HTMLElement>` |         | What belongs to it. Asked at `refresh()`.                                                         |
-| `drag`         | `boolean \| DragOptions`      | `true`  | Moving by the frame, with [the options of a draggable](draggable.md)                              |
-| `resize`       | `boolean \| ResizeOptions`    | `true`  | With [the options of a resizable](resizable.md), such as `aspectRatio` and `fromPivot`            |
-| `rotate`       | `RotateOptions`               |         | With [the options of a rotatable](rotatable.md). Needs a `handle`.                                |
-| `render`       | `(item) => void`              |         | Show an item yourself, from `x`, `y`, `width`, `height` and `angle`                               |
-| `onGroupStart` | `(event) => void`             |         | Each gets the `kind`, `'move'`, `'resize'` or `'rotate'`, and `items` with their boxes and angles |
-| `onGroupMove`  | `(event) => void`             |         |                                                                                                   |
-| `onGroupEnd`   | `(event) => void`             |         | The place to save them                                                                            |
+| Option         | Type                          | Default | Description                                                                                                  |
+| -------------- | ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `items`        | `() => Iterable<HTMLElement>` |         | What belongs to it. Asked at `refresh()`.                                                                    |
+| `drag`         | `boolean \| DragOptions`      | `true`  | Moving by the frame, with [the options of a draggable](draggable.md)                                         |
+| `resize`       | `boolean \| ResizeOptions`    | `true`  | With [the options of a resizable](resizable.md), such as `aspectRatio` and `fromPivot`                       |
+| `rotate`       | `RotateOptions`               |         | With [the options of a rotatable](rotatable.md). Needs a `handle`.                                           |
+| `scene`        | `Scene`                       |         | Where the items are, when they are [drawn and not elements](canvas.md#a-scene)                               |
+| `render`       | `(item) => void`              |         | Show an item yourself, from `x`, `y`, `width`, `height` and `angle`                                          |
+| `onGroupStart` | `(event) => void`             |         | Each gets the `kind`, `'move'`, `'resize'` or `'rotate'`, and `items`, each an `item` with its box and angle |
+| `onGroupMove`  | `(event) => void`             |         |                                                                                                              |
+| `onGroupEnd`   | `(event) => void`             |         | The place to save them                                                                                       |
 
 Call `refresh()` when others are chosen, or when something else has moved them.
+
+## Line up and spread out
+
+`arrange` moves the items of a group so that they line up, or so that the gaps between them are equal:
+
+```ts
+import { align, distribute } from 'pointrix/arrange'
+
+frame.arrange(align('left')) // or center, right, top, middle, bottom
+frame.arrange(align('middle', page)) // with a box of your own, such as a page
+frame.arrange(distribute('x')) // the first and the last stay
+frame.arrange(distribute('y', { gap: 16 })) // only the first does
+```
+
+Things that are turned count by the box around them. `onGroupEnd` tells of it with the `kind` `'arrange'`, so undo works as for everything else.
+
+`align` and `distribute` are only numbers. Without a group, give them boxes, and they say how far each has to move:
+
+```ts
+const moves = align('left')([
+  { x: 40, y: 0, width: 100, height: 50 },
+  { x: 90, y: 80, width: 60, height: 50 },
+]) // [{ x: 0, y: 0 }, { x: -50, y: 0 }]
+```
+
+## Drawn things
+
+With `scene`, the items are objects that are drawn on a canvas or with WebGL. See [a scene](canvas.md#a-scene).
 
 ## Dragging the items themselves
 

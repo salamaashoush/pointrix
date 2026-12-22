@@ -1,5 +1,5 @@
 // A node editor drawn on a canvas. There is one element, and everything in it is only data.
-import { canvasDrag, viewport } from 'pointrix'
+import { canvasDrag, nextPaint, viewport } from 'pointrix'
 
 interface Node {
   kind: 'node'
@@ -88,9 +88,8 @@ const inputAt = (p: { x: number; y: number }) => {
 
 let end: End | null = null
 let focused: Node | null = null
-let waiting = 0
-/** Many things can change in a frame, and it is drawn once. */
-const draw = () => (waiting ||= requestAnimationFrame(paint))
+/** Many things can change in a frame, and it is drawn once, at the end of the same one. */
+const draw = () => nextPaint(paint)
 
 const view = viewport(canvas, { pan: 'drag', min: 0.3, max: 3, onChange: draw })
 
@@ -107,7 +106,7 @@ const drag = canvasDrag<Node | End>(canvas, {
     if (wire) return { kind: 'end', from: wire.from, port: wire.port, ...p }
     return nodes.findLast((n) => p.x > n.x && p.x < n.x + WIDTH && p.y > n.y && p.y < n.y + heightOf(n))
   },
-  render: ({ x, y }, object) => {
+  place: ({ x, y }, object) => {
     object.x = x
     object.y = y
     draw()
@@ -152,7 +151,6 @@ function dot(p: { x: number; y: number }, fill: string): void {
 }
 
 function paint(): void {
-  waiting = 0
   const ratio = devicePixelRatio
   const { clientWidth: w, clientHeight: h } = canvas
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {

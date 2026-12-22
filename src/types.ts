@@ -40,6 +40,8 @@ export interface ModifierContext {
   position: Point
   velocity: Point
   element: HTMLElement
+  /** The box of what is moved on the screen, when that is drawn and not `element` itself. */
+  rect?: () => DOMRect
   startPosition: Point
   delta: Point
   edges?: ActiveEdges
@@ -66,6 +68,13 @@ export interface ModifierContext {
   /** In `onEnd`: the element goes back to where it started. */
   reverted?: boolean
 }
+
+/** The box on the screen of whatever a modifier moves. */
+export const rectOf = ({ rect, element }: Pick<ModifierContext, 'rect' | 'element'>): DOMRect =>
+  rect?.() ?? element.getBoundingClientRect()
+
+/** An element, or where something is on the screen. */
+export type Placed = Element | { left: number; top: number; width: number; height: number }
 
 export interface Modifier {
   name: string
