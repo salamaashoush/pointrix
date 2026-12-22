@@ -230,6 +230,8 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   let share = COARSE
   let timed = false
   let slow = 0
+  let smooth = 0
+  let most = 1
   let still = prefersReducedMotion()
   let frame = 0
   let last = 0
@@ -254,7 +256,8 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   }
 
   function wake(): void {
-    if (visible && !stopped) frame ||= requestAnimationFrame(tick)
+    // Not before it has a size, or the frame that is timed would be an empty one.
+    if (visible && !stopped && width) frame ||= requestAnimationFrame(tick)
   }
 
   const matrix = new Float32Array(N * 9)
@@ -262,11 +265,20 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
   function tick(now: number): void {
     frame = 0
     const passed = last ? Math.min(now - last, 60) : 16
-    if (last && passed > 26) slow += Math.min(6, Math.floor((now - last) / 26))
-    else if (slow) slow--
+    if (last && passed > 26) {
+      slow += Math.min(6, Math.floor((now - last) / 26))
+      smooth = 0
+    } else {
+      if (slow) slow--
+      // A graphics card that was asleep looks slow at first, so it gets sharper while it keeps up.
+      if (last && ++smooth > 15 && share < most) {
+        share = Math.min(most, share * 1.3)
+        smooth = 0
+      }
+    }
     if (slow > 12) {
-      // Coarser, and in the end only when something is dragged.
-      if (share > 0.4) share *= 0.75
+      // Coarser, not to be tried again, and in the end only when something is dragged.
+      if (share > 0.4) most = share *= 0.75
       else still = true
       slow = 0
     }
@@ -329,14 +341,16 @@ export function hero(stage: HTMLElement, canvas: HTMLCanvasElement): void {
       timed = true
       // Reading a pixel waits until all before it is drawn. The first frame also builds the shader.
       const pixel = new Uint8Array(4)
-      const wait = () => gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, pixel)
+      const ball = bodies[1].seen
+      const wait = () => gl!.readPixels(ball.x * ratio, h - ball.y * ratio, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, pixel)
       wait()
       const from = performance.now()
       gl!.drawArrays(gl!.TRIANGLES, 0, 3)
       wait()
       const took = performance.now() - from
-      if (took > 40) {
-        // Not every browser says that it has no graphics card.
+      // Not every browser says that it has no graphics card, and some draw nothing without one.
+      const isThere = pixel[2] > pixel[0] + 40
+      if (took > 40 || !isThere) {
         stage.classList.add('no-webgl')
         drag.destroy()
         canvas.remove()
