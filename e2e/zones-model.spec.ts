@@ -62,7 +62,15 @@ for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
           new PointerEvent(type, { clientX, clientY, pointerId: id + 10, buttons: 1, bubbles: true, cancelable: true }),
         )
       const hit = (z: any, d: any) => {
-        const r = z.el.getBoundingClientRect()
+        const own = z.el.getBoundingClientRect()
+        const clip = scroller.contains(z.el) ? scroller.getBoundingClientRect() : own
+        const r = {
+          left: Math.max(own.left, clip.left),
+          top: Math.max(own.top, clip.top),
+          right: Math.min(own.right, clip.right),
+          bottom: Math.min(own.bottom, clip.bottom),
+        }
+        if (r.left >= r.right || r.top >= r.bottom) return false
         const q = d.el.getBoundingClientRect()
         const inside = (x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
         if (!z.overlap) return inside(d.x, d.y)
@@ -71,12 +79,17 @@ for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
         const h = Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
         return (w * h) / (q.width * q.height) >= z.overlap
       }
+      // Of all it is over, only the last in the document has it, which is also the innermost.
+      const winner = (d: any) =>
+        zones
+          .filter((z) => z.on.has(d) && !z.off && hit(z, d))
+          .sort((p, q) => (p.el.compareDocumentPosition(q.el) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1))[0]
       const log: string[] = []
       const check = (what: string) => {
         log.push(what)
         for (const z of zones) {
           const on = [...z.on].length > 0
-          const over = [...z.on].filter((d: any) => !z.off && hit(z, d)).length > 0
+          const over = [...z.on].some((d: any) => winner(d) === z)
           const got = [z.zone.isActive, z.el.classList.contains('on'), z.zone.isOver, z.el.classList.contains('over')]
           if (got.join() !== [on, on, over, over].join())
             wrong.push(`${log.join('; ')}: ${z.id} ${got} not ${[on, on, over, over]}`)
@@ -110,9 +123,7 @@ for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
           if (maybe(0.5)) move(d)
           // Before the release nothing moves the element, so this is where it is dropped.
           await frame()
-          const want = cancelled
-            ? []
-            : zones.filter((z) => z.on.has(d) && !z.off && hit(z, d)).map((z) => `drop ${z.id} ${d.el.id}`)
+          const want = cancelled ? [] : [winner(d)].filter(Boolean).map((z) => `drop ${z.id} ${d.el.id}`)
           said.length = 0
           fire(document, cancelled ? 'pointercancel' : 'pointerup', drags.indexOf(d), d.x, d.y)
           d.held = false

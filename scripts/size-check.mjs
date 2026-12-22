@@ -3,21 +3,21 @@ import { gzipSync } from 'node:zlib'
 
 const KB = 1024
 const cases = [
-  ['drag', `export { draggable } from './dist/pointrix-drag.mjs'`, 8 * KB],
-  ['drag, from the main entry', `export { draggable } from './dist/pointrix.mjs'`, 8 * KB],
-  ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 6.5 * KB],
-  ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4 * KB],
-  ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 11.5 * KB],
+  ['drag', `export { draggable } from './dist/pointrix-drag.mjs'`, 9 * KB],
+  ['drag, from the main entry', `export { draggable } from './dist/pointrix.mjs'`, 9 * KB],
+  ['resize', `export { resizable } from './dist/pointrix-resize.mjs'`, 7.5 * KB],
+  ['gesture', `export { gesturable } from './dist/pointrix-gesture.mjs'`, 4.5 * KB],
+  ['sortable', `export { sortable } from './dist/pointrix-sortable.mjs'`, 14 * KB],
   [
     'drag, drop and sort',
     `export { draggable } from './dist/pointrix-drag.mjs'
      export { dropzone } from './dist/pointrix-dropzone.mjs'
      export { sortable } from './dist/pointrix-sortable.mjs'`,
-    14.5 * KB,
+    18.5 * KB,
   ],
-  ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 8.5 * KB],
-  ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 8.5 * KB],
-  ['everything', `export * from './dist/pointrix.mjs'`, 20 * KB],
+  ['react: useDraggable', `export { useDraggable } from './dist/pointrix-react.mjs'`, 9.5 * KB],
+  ['barq: createDraggable', `export { createDraggable } from './dist/pointrix-barq.mjs'`, 9.5 * KB],
+  ['everything', `export * from './dist/pointrix.mjs'`, 26 * KB],
 ]
 
 let failed = false

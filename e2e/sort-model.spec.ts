@@ -156,7 +156,7 @@ function build(c: any) {
         const probe = document.createElement('i')
         probe.style.cssText = e.dataset.style
         if (!c.handle) probe.style.cursor = 'grab'
-        probe.style.touchAction = 'none'
+        probe.style.touchAction = c.handle ? 'none' : 'manipulation'
         probe.style.userSelect = probe.style.webkitUserSelect = 'none'
         const props = new Set([...probe.style, ...e.style])
         for (const p of props)

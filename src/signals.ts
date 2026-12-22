@@ -1,4 +1,5 @@
 import type { Binding } from './binding'
+import { watchState } from './nano'
 
 interface Runtime {
   /** Run `apply` with the result of `compute`, now and whenever it changes. */
@@ -55,5 +56,19 @@ export function createSignalAdapter({ watch, onCleanup, refCleanup }: Runtime) {
       })
       return Object.defineProperty(handle, 'instance', { get: () => binding?.instance ?? null }) as unknown as Handle<T>
     }
+  }
+}
+
+/** Builds a function that turns the state of an instance into a signal. */
+export function createStateAdapter(
+  createSignal: <R>(value: R | undefined) => readonly [() => R | undefined, (set: () => R | undefined) => unknown],
+  onCleanup: (fn: () => void) => void,
+) {
+  /** `createInstanceState(drag, (d) => d.interacting)` */
+  return function createInstanceState<T, R>(handle: Handle<T>, read: (instance: T) => R): () => R | undefined {
+    const now = () => (handle.instance ? read(handle.instance) : undefined)
+    const [state, setState] = createSignal<R>(now())
+    onCleanup(watchState(() => setState(now)))
+    return state
   }
 }

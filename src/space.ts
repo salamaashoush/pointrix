@@ -100,6 +100,17 @@ export function steady(el: HTMLElement): () => void {
   }
 }
 
+/** How far everything the element scrolls with has scrolled. */
+export function scrolledBy(el: HTMLElement): Point {
+  const sum = { x: 0, y: 0 }
+  for (let p: HTMLElement | null = el; p && getComputedStyle(p).position !== 'fixed';) {
+    p = p.parentElement
+    sum.x += p?.scrollLeft ?? 0
+    sum.y += p?.scrollTop ?? 0
+  }
+  return sum
+}
+
 /**
  * The coordinate space an element moves in, for one interaction. Read from
  * styles, because nudging the element to measure it can scroll or widen the page.
@@ -119,14 +130,17 @@ export class Space {
 
   /**
    * @param onScroll called when scrolling carried the element away from the pointer
-   * @param travelled how far the element's centre has moved in its own space, by our doing
+   * @param travelled how far the element's centre has moved in its own space, by our doing.
+   *   Null when something else shows the movement, and the element is not to be touched.
    */
-  capture(el: HTMLElement, place: Placement, onScroll?: () => void, travelled?: () => Point): void {
+  capture(el: HTMLElement, place: Placement, onScroll?: () => void, travelled?: (() => Point) | null): void {
     this.release()
     this._scrolled = { x: 0, y: 0 }
-    this._unsteady = steady(el)
-    // Caught in a transition of its own, the element stays where it is on screen.
-    writePlacement(el, place)
+    if (travelled !== null) {
+      this._unsteady = steady(el)
+      // Caught in a transition of its own, the element stays where it is on screen.
+      writePlacement(el, place)
+    }
     // One snapped to the element scrolls after it when it moves, and so holds it in place.
     for (let p = el.parentElement; p; p = p.parentElement) {
       if ((getComputedStyle(p).scrollSnapType || 'none') === 'none') continue
@@ -148,13 +162,20 @@ export class Space {
     this.scaleY = Math.hypot(this._c, this._d)
 
     if (!onScroll) return
-    const start = centre(el)
+    const start = travelled ? centre(el) : scrolledBy(el)
     this.follow = () => {
-      const now = centre(el)
-      const own = travelled!()
-      const scrolled = this._invert(start.x - now.x, start.y - now.y)
-      scrolled.x += own.x
-      scrolled.y += own.y
+      let scrolled: Point
+      if (travelled) {
+        const now = centre(el)
+        const own = travelled()
+        scrolled = this._invert(start.x - now.x, start.y - now.y)
+        scrolled.x += own.x
+        scrolled.y += own.y
+      } else {
+        scrolled = scrolledBy(el)
+        scrolled.x -= start.x
+        scrolled.y -= start.y
+      }
       const before = this._scrolled
       this._scrolled = scrolled
       // Ignore the noise of rounded rects, or an unrelated scroll would redraw us.
@@ -178,6 +199,18 @@ export class Space {
     const { _a: a, _b: b, _c: c, _d: d } = this
     const det = a * d - b * c
     return { x: (d * dx - c * dy) / det, y: (a * dy - b * dx) / det }
+  }
+
+  /** Turn local movement into what is seen of it on screen, where scrolling hides its share. */
+  toScreen(dx: number, dy: number): Point {
+    const x = dx - this._scrolled.x
+    const y = dy - this._scrolled.y
+    return { x: this._a * x + this._c * y, y: this._b * x + this._d * y }
+  }
+
+  /** What turns and scales the element's own pixels, as CSS. */
+  get turn(): string {
+    return ` matrix(${this._a},${this._b},${this._c},${this._d},0,0)`
   }
 
   /** Turn a pointer movement into local movement, including what scrolled underneath. */

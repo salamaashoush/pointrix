@@ -124,6 +124,16 @@
         "default": "./dist/pointrix-sortable.cjs"
       }
     },
+    "./overlay": {
+      "import": {
+        "types": "./dist/pointrix-overlay.d.mts",
+        "default": "./dist/pointrix-overlay.mjs"
+      },
+      "require": {
+        "types": "./dist/pointrix-overlay.d.cts",
+        "default": "./dist/pointrix-overlay.cjs"
+      }
+    },
     "./modifiers": {
       "import": {
         "types": "./dist/pointrix-modifiers.d.mts",

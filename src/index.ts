@@ -1,22 +1,31 @@
 // Full pointrix bundle with all features
 
-export { pointrix, Pointrix, setMaxInteractions, getActiveInteractionCount } from './nano'
-export type { Point, PointerState, InteractionEvent, PointrixOptions } from './nano'
+export { pointrix, Pointrix, monitor, setMaxInteractions, getActiveInteractionCount } from './nano'
+export type { ByPointer, Monitor, Point, PointerState, InteractionEvent, PointrixOptions } from './nano'
 
 export { draggable, Draggable } from './drag'
 export type { DragOptions, DragEvent } from './drag'
 
 export { resizable, Resizable } from './resize'
-export type { ResizeOptions, ResizeEvent } from './resize'
+export type { Edge, ResizeOptions, ResizeEvent } from './resize'
 
 export { gesturable, Gesturable } from './gesture'
 export type { GestureOptions, GestureEvent } from './gesture'
 
-export { dropzone, Dropzone, DropzoneManager } from './dropzone'
-export type { DropzoneOptions, DropEvent } from './dropzone'
+export { closestCenter, closestCorners, dropzone, Dropzone, DropzoneManager } from './dropzone'
+export type { DropzoneOptions, DropEvent, Overlap } from './dropzone'
 
 export { sortable, Sortable } from './sortable'
-export type { SortableOptions, SortEvent, SortTransferEvent } from './sortable'
+export type { SortableOptions, SortEvent, SortStartEvent, SortTransferEvent } from './sortable'
+
+export { overlay } from './overlay'
+export type { Overlay, OverlayOptions, Preview } from './overlay'
+
+export { swipeOf } from './swipe'
+export type { Swipe } from './swipe'
+
+export type { Momentum } from './coast'
+export type { KeyAction, Keys } from './dom'
 
 export type { Modifier, ModifierContext, ActiveEdges, Rect } from './types'
 export { applyModifiers, prefersReducedMotion } from './types'
@@ -26,7 +35,7 @@ export * from './modifiers/index'
 export { setMessages, getMessages, announce } from './aria'
 export type { AriaMessages } from './aria'
 
-import { find } from './dom'
+import { find, listen } from './dom'
 import * as binders from './creators'
 import type { InteractableInstance, InteractableOptions } from './binding'
 export type { InteractableInstance, InteractableOptions } from './binding'
@@ -43,12 +52,35 @@ export function interactable(element: HTMLElement | string, options: Interactabl
   return Object.assign(binding.instance, { update: binding.update, destroy: binding.destroy })
 }
 
-export function interactAll(selector: string, options: InteractableOptions = {}) {
-  const instances = Array.from(document.querySelectorAll<HTMLElement>(selector), (el) => interactable(el, options))
+/**
+ * Every element that matches a selector, those added later included. An
+ * element that leaves the page is let go.
+ */
+export function interactAll(selector: string, options: InteractableOptions = {}, root: ParentNode = document) {
+  const found = new Map<HTMLElement, Interactable>()
+  const add = (el: HTMLElement) => found.has(el) || found.set(el, interactable(el, options))
+  const scan = () => {
+    for (const [el, instance] of found) {
+      if (el.isConnected) continue
+      instance.destroy()
+      found.delete(el)
+    }
+    for (const el of root.querySelectorAll<HTMLElement>(selector)) add(el)
+  }
+  scan()
+  const watcher = new MutationObserver(scan)
+  watcher.observe(root, { childList: true, subtree: true })
+  // One that came to match by a new class is found when it is pressed.
+  const presses = listen(root, { pointerdown: scan }, { capture: true })
   return {
-    instances,
+    get instances(): Interactable[] {
+      return [...found.values()]
+    },
     destroy() {
-      for (const instance of instances) instance.destroy()
+      watcher.disconnect()
+      presses.abort()
+      for (const instance of found.values()) instance.destroy()
+      found.clear()
     },
   }
 }

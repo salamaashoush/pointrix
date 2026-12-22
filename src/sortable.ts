@@ -1,10 +1,16 @@
 // Sortable lists and grids, with transfers between containers that share a `group`
 
-import { Pointrix, styleSurface } from './nano'
+import { Pointrix, notify, styleSurface } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
-import { prefersReducedMotion } from './types'
-import type { ModifierContext, Point } from './types'
-import { arrow, clamp, find, inHandle, isGrip, listen, mark, safely, stop } from './dom'
+import { applyModifiers, prefersReducedMotion, runModifiers } from './types'
+import type { Modifier, ModifierContext, Point } from './types'
+import { clamp, find, inHandle, isGrip, keyAction, listen, mark, safely, stop } from './dom'
+import type { Keys } from './dom'
+import { drops } from './drops'
+import { OVERLAY } from './overlay-class'
+import type { Overlay, Preview } from './overlay'
+import { visibleBox } from './visible'
+import type { Box } from './visible'
 import { Space, readPlacement, writePlacement } from './space'
 import type { Placement } from './space'
 import { autoScroll } from './modifiers/auto-scroll'
@@ -16,6 +22,7 @@ import {
   clearSortableContainerAttrs,
   setDraggingAttrs,
   announce,
+  copyOf,
   getMessages,
 } from './aria'
 
@@ -32,6 +39,8 @@ export interface SortableOptions extends Pick<PointrixOptions, Inherited> {
   handle?: string
   /** Animation duration in ms for items shifting out of the way (default: 200) */
   animationDuration?: number
+  /** CSS easing of those animations */
+  easing?: string
   /** CSS class added to the item being dragged */
   dragClass?: string
   /** CSS class added to a container when a grouped item hovers over it */
@@ -43,6 +52,21 @@ export interface SortableOptions extends Pick<PointrixOptions, Inherited> {
    * Items can be dragged between any sortables sharing the same group name.
    */
   group?: string
+  /** Whether an item of another list, or a `Draggable`, may come in. Default: everything of the group. */
+  accept?: (item: HTMLElement, from: Sortable | null, data?: unknown) => boolean
+  /** Trade places with the item it is dropped on, instead of moving the others up. Only within the list. */
+  swap?: boolean
+  /** Run on the item while a pointer drags it, such as `restrict({ bounds: 'parent' })`. */
+  modifiers?: Modifier[]
+  /** Items can also be dropped on drop zones (default false). The order then stays as it was. */
+  droppable?: boolean
+  /** What drop zones should know about an item. */
+  data?: (item: HTMLElement) => unknown
+  /**
+   * Drag a copy in the top layer, where nothing clips it, while the item shows
+   * where it would go. Pass `overlay()` from `pointrix/overlay`.
+   */
+  overlay?: Overlay
   /**
    * Optional mapper from item element to a stable string id.
    *
@@ -63,9 +87,12 @@ export interface SortableOptions extends Pick<PointrixOptions, Inherited> {
   autoScroll?: boolean | AutoScrollOptions
   /**
    * Sorting with the keyboard: Space or Enter picks up and drops, arrows
-   * move, Escape cancels. On by default unless `aria` is false.
+   * move, Escape cancels. On by default unless `aria` is false. `keys`
+   * replaces the keys, as in `{ j: 'down', k: 'up', x: 'toggle' }`.
    */
-  keyboard?: boolean
+  keyboard?: boolean | { keys?: Keys }
+  /** Called when an item is picked up */
+  onSortStart?: (event: SortStartEvent) => void
   /** Called when order changes during drag (within same container) */
   onSort?: (event: SortEvent) => void
   /** Called when drag ends and order is finalized */
@@ -76,6 +103,12 @@ export interface SortableOptions extends Pick<PointrixOptions, Inherited> {
   onAdd?: (event: SortTransferEvent) => void
   /** Called when an item is removed to another sortable */
   onRemove?: (event: SortTransferEvent) => void
+}
+
+export interface SortStartEvent {
+  item: HTMLElement
+  index: number
+  items: HTMLElement[]
 }
 
 export interface SortEvent {
@@ -95,13 +128,18 @@ export interface SortEvent {
 }
 
 export interface SortTransferEvent {
+  /** The item, or the copy that was made of a `Draggable`. */
   item: HTMLElement
-  from: Sortable
+  /** Null when it was a `Draggable`. */
+  from: Sortable | null
   to: Sortable
   oldIndex: number
   newIndex: number
   /** id of the transferred item — only present when `id` option is set. */
   itemId?: string
+  /** The `Draggable` that was dropped, and its `data`. */
+  source?: HTMLElement
+  data?: unknown
 }
 
 const PLACEHOLDER = 'sortable-placeholder'
@@ -129,19 +167,42 @@ interface Sort {
   keyboard: boolean
   target: Sortable | null
   targetIndex: number
-  /** Rects of the containers this item can go to, its own among them. */
-  containers: Map<Sortable, DOMRect>
+  /** The visible part of the containers this item can go to, its own among them. */
+  containers: Map<Sortable, Box>
   /** Items of the grid the item is over, as they were before it came, and where that grid was. */
   slots?: { grid: Sortable; items: HTMLElement[]; middles: Point[]; x: number; y: number }
   stopWatching?: AbortController
 }
 
+/** What finding a place in a list needs to know, whether the item is from a list or not. */
+type Visit = Pick<Sort, 'target' | 'containers' | 'slots'>
+
 const middle = (r: DOMRect): Point => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+/** Something that is in the list only during a drag. */
+const isOurs = ({ classList: c }: Element) => !!c && (c.contains(PLACEHOLDER) || c.contains(OVERLAY))
 /** Our own placeholder came or went, which changes no item. */
-const onlyPlaceholder = (r: MutationRecord) =>
-  [...r.addedNodes, ...r.removedNodes].every((n) => (n as Element).className === PLACEHOLDER)
-const sized = (r: DOMRect) => r.width || r.height
+const onlyPlaceholder = (r: MutationRecord) => [...r.addedNodes, ...r.removedNodes].every((n) => isOurs(n as Element))
+const sized = (r: Box) => r.width || r.height
 const gapOf = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+
+/** The innermost of the lists at a point. Of others that overlap, not the one the item is from. */
+function listAt({ containers }: Visit, at: Point, own?: Sortable): Sortable | undefined {
+  let over: Sortable | undefined
+  for (const [m, r] of containers) {
+    if (!m._enabled || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom || !sized(r)) continue
+    if (!over || over.container.contains(m.container) || (over === own && !m.container.contains(own.container)))
+      over = m
+  }
+  return over
+}
+
+function placeholderOf({ width, height }: { width: number; height: number }): HTMLElement {
+  const el = document.createElement('div')
+  el.className = PLACEHOLDER
+  el.ariaHidden = 'true'
+  el.style.cssText = `width:${width}px;height:${height}px;max-width:100%;box-sizing:border-box;border:2px dashed currentColor;border-radius:6px;opacity:0.3`
+  return el
+}
 
 /** One pointer engine on the container serves every item, so long lists cost no more than short ones. */
 export class Sortable extends Pointrix {
@@ -164,9 +225,14 @@ export class Sortable extends Pointrix {
   _origin: Point = { x: 0, y: 0 }
   _scroller: AutoScrollModifier | null = null
   _context = {} as ModifierContext
+  _preview: Preview | undefined
+  _overZone = false
 
   constructor(container: HTMLElement, options: SortableOptions = {}) {
+    // Without a handle the whole list would be a place where a finger cannot scroll the page.
+    if (!options.handle) options = { holdDelay: { touch: 250 }, touchAction: 'manipulation', ...options }
     super(container, options, false)
+    drops.visit = visit
     this.container = container
     this._list = { ...options }
     this.priority = 5
@@ -223,7 +289,7 @@ export class Sortable extends Pointrix {
     const { items } = this._list
     return (this._itemsCache ??= [
       ...((items ? this.container.querySelectorAll(items) : this.container.children) as Iterable<HTMLElement>),
-    ].filter((el) => !el.classList.contains(PLACEHOLDER)))
+    ].filter((el) => !isOurs(el)))
   }
 
   /** Current item elements, in order. */
@@ -303,8 +369,9 @@ export class Sortable extends Pointrix {
       this._release()
       return
     }
+    const { autoScroll: scroll = true, modifiers, overlay, droppable, data } = this._list
     // The pointer sets the pace, not a transition of the page.
-    item.style.transition = 'none'
+    if (!overlay) item.style.transition = 'none'
     const { x, y } = readPlacement(item, this._place)
     this._origin = { x, y }
     // Custom geometry knows nothing of the page, and is never mixed with real measurements.
@@ -313,45 +380,80 @@ export class Sortable extends Pointrix {
         item,
         this._place,
         () => this._invalidate(),
-        () => ({ x: this._place.x - x, y: this._place.y - y }),
+        overlay ? null : () => ({ x: this._place.x - x, y: this._place.y - y }),
       )
-    item.style.willChange = 'transform'
+    if (overlay) this._preview = overlay(item, this._space.turn + this._place.rest)
+    else item.style.willChange = 'transform'
     if (!this._list.handle) item.style.cursor = 'grabbing'
-    const { autoScroll: scroll = true } = this._list
     this._scroller = scroll ? autoScroll(scroll === true ? undefined : scroll) : null
-    this._context.element = item
-    this._context.onScroll = () => {
-      this._space.follow()
-      this._flush()
+    const { width, height } = this.getRect(item)
+    const { scaleX, scaleY } = this._space
+    this._context = {
+      element: item,
+      position: { x, y },
+      startPosition: { x, y },
+      velocity: { x: 0, y: 0 },
+      delta: { x: 0, y: 0 },
+      size: { width: width / scaleX, height: height / scaleY },
+      scale: { x: scaleX, y: scaleY },
+      onScroll: () => {
+        this._space.follow()
+        // What is under the pointer may have moved even if the item did not.
+        this._invalidate()
+        this._flush()
+      },
     }
     this._scroller?.onStart(this._context)
+    runModifiers(modifiers, 'onStart', this._context)
+    this._overZone = false
+    if (droppable)
+      drops.manager?.onDragStart(item, { data: data?.(item), aria: this._aria, onMoved: () => this._invalidate() })
   }
 
   _onMove(e: InteractionEvent): void {
     const s = this._sort
     if (!s) return
-    const { total, current } = e.pointers[0]
-    const { _place: place, _space: space } = this
+    const { total, current, velocity, delta } = e.pointers[0]
+    const { _place: place, _space: space, _context: context } = this
     const moved = space.toLocal(total.x, total.y)
-    const { group } = this._list
+    const { group, modifiers, droppable } = this._list
+    const free = group || droppable || this._preview
     const start = s.rects[s.from]
     // Item rects were read at the start, so compare in content space, where scrolling is no movement.
     const at = middle(start)
-    const x = this._axis === 'y' && !group ? 0 : moved.x
-    const y = this._axis === 'x' && !group ? 0 : moved.y
+    let x = this._axis === 'y' && !free ? 0 : moved.x
+    let y = this._axis === 'x' && !free ? 0 : moved.y
+    context.pointer = current
+    if (modifiers?.length) {
+      Object.assign(context.position, { x: this._origin.x + x, y: this._origin.y + y })
+      Object.assign(context.velocity, velocity)
+      Object.assign(context.delta, delta)
+      const { position } = applyModifiers(modifiers, context)
+      x = position.x - this._origin.x
+      y = position.y - this._origin.y
+    }
     place.x = this._origin.x + x
     place.y = this._origin.y + y
-    writePlacement(s.item, place)
-    this._context.pointer = current
-    this._scroller?.modify(this._context)
+    if (this._preview) {
+      const seen = space.toScreen(x, y)
+      this._preview.move(seen.x, seen.y)
+    } else writePlacement(s.item, place)
+    this._scroller?.modify(context)
+    // One of those may have ended it.
+    if (this._sort !== s) return
 
     const seen = { x: at.x + total.x, y: at.y + total.y }
-    let over: Sortable | undefined
-    for (const [m, r] of s.containers) {
-      if (!m._enabled || seen.x < r.left || seen.x > r.right || seen.y < r.top || seen.y > r.bottom) continue
-      // The innermost of nested lists. Of others that overlap, not the one the item is from.
-      if (!over || over.container.contains(m.container) || (over === this && !m.container.contains(this.container)))
-        over = m
+    const over = listAt(s, seen, this)
+    if (droppable && drops.manager) {
+      const rect = () => this._preview?.element.getBoundingClientRect() ?? this.getRect(s.item)
+      drops.manager.onDragMove(s.item, current, undefined, rect, (over ?? this).container)
+      if (this._sort !== s) return
+      this._overZone = !!drops.manager.zoneOf(s.item)
+      if (this._overZone) {
+        this._setTarget(null, -1)
+        this._setIndex(s.from)
+        return
+      }
     }
     if (over && over !== this) {
       this._setTarget(over, over._slotAt(seen, s))
@@ -365,7 +467,17 @@ export class Sortable extends Pointrix {
   _onEnd(e: InteractionEvent): void {
     this._space.release()
     this._scroller?.onEnd()
+    const s = this._sort
+    const { modifiers, droppable } = this._list
+    runModifiers(modifiers, 'onEnd', this._context)
+    const zones = droppable && s ? drops.manager : null
+    // Read now, as the sort ends before the zone hears of the drop, and puts the item back.
+    const rect = zones && (this._preview?.element.getBoundingClientRect() ?? this.getRect(s!.item))
+    const inside = (s?.target ?? this).container
     this._drop(e.cancelled)
+    if (!zones) return
+    if (e.cancelled || !this._overZone) zones.onDragCancel(s!.item)
+    else zones.onDragEnd(s!.item, e.pointers[0].current, undefined, () => rect!, inside)
   }
 
   _lift(item: HTMLElement, keyboard: boolean): void {
@@ -400,20 +512,25 @@ export class Sortable extends Pointrix {
       if (getComputedStyle(item).position === 'static') item.style.position = 'relative'
     }
     // Lists inside the item go along with it.
-    const members = group ? [...groups.get(group)!].filter((m) => !item.contains(m.container)) : []
-    if (members.length > 1) {
-      const measure = () => {
-        for (const m of members) s.containers.set(m, m.getRect(m.container))
-      }
-      measure()
-      s.stopWatching = listen(window, { scroll: measure, resize: measure }, { passive: true, capture: true })
-    }
+    const members = group
+      ? [...groups.get(group)!].filter(
+          (m) => !item.contains(m.container) && (m === this || m._list.accept?.(item, this) !== false),
+        )
+      : []
+    if (members.length > 1) s.stopWatching = watch(s.containers, members, () => this._invalidate())
     if (this._aria) {
       setDraggingAttrs(item, true)
       const all = this.getItems()
       const place = all.indexOf(item)
       announce(getMessages().pickedUp(this._labelOf(item, place), place + 1, all.length), item)
     }
+    const { onSortStart } = this._list
+    if (onSortStart) {
+      const all = this.getOrder()
+      safely(() => onSortStart({ item, index: all.indexOf(item), items: all }))
+    }
+    // A sort with keys never becomes an interaction of the engine, which would tell of it.
+    if (keyboard && this._sort === s) notify('onStart', this._createEvent(new PointerEvent('pointermove')), this)
   }
 
   /** Items that take up space, and where. */
@@ -456,17 +573,19 @@ export class Sortable extends Pointrix {
   _indexAt(at: Point): number {
     const { middles, from: own, reversed } = this._sort!
     const axis = this._axis
-    if (axis === 'xy') return this._nearest(middles, at)
+    if (axis === 'xy' || this._list.swap) return this._nearest(middles, at)
+    // What holds the item inside the list lets it get level with the last one, and no further.
+    const held = !!this._list.modifiers?.length
     let index = 0
     middles.forEach((m, i) => {
-      const past = at[axis] - m[axis]
-      if (i !== own && (reversed ? past < 0 : past > 0)) index++
+      const past = reversed ? m[axis] - at[axis] : at[axis] - m[axis]
+      if (i !== own && (past > 0 || (held && i > own && past === 0))) index++
     })
     return index
   }
 
   /** Where an item from another container would go. */
-  _slotAt(at: Point, s: Sort): number {
+  _slotAt(at: Point, s: Visit): number {
     const axis = this._axis
     const rtl = this._rtl
     const all = this.getItems()
@@ -476,7 +595,7 @@ export class Sortable extends Pointrix {
       if (entering) {
         // In the list it leaves, the placeholder may be what holds this grid in place.
         s.target?.container.querySelector(`.${PLACEHOLDER}`)?.remove()
-        for (const m of s.containers.keys()) s.containers.set(m, m.getRect(m.container))
+        for (const m of s.containers.keys()) s.containers.set(m, m._box())
       }
       const { left, top } = s.containers.get(this)!
       const x = left - this.container.scrollLeft
@@ -509,6 +628,11 @@ export class Sortable extends Pointrix {
     return slot
   }
 
+  /** Where the list can be seen. */
+  _box(seen: Map<Element, Box | undefined> = new Map()): Box {
+    return this._list.rectChecker?.(this.container) ?? visibleBox(this.container, seen)
+  }
+
   _setIndex(index: number): void {
     const s = this._sort!
     const to = clamp(index, 0, s.items.length - 1)
@@ -532,6 +656,12 @@ export class Sortable extends Pointrix {
     let at = to
     while (at !== from && !items.includes(seen[at])) at += from < to ? -1 : 1
     if (at === from) return { oldIndex, newIndex: oldIndex, items }
+    if (this._list.swap) {
+      const newIndex = items.indexOf(seen[at])
+      items[oldIndex] = seen[at]
+      items[newIndex] = item
+      return { oldIndex, newIndex, items }
+    }
     items.splice(oldIndex, 1)
     const newIndex = items.indexOf(seen[at]) + (from < to ? 1 : 0)
     items.splice(newIndex, 0, item)
@@ -559,7 +689,7 @@ export class Sortable extends Pointrix {
       const el = items[i]
       this._save(el)
       const { transform } = s.saved.get(el)!
-      el.style.transition = duration ? `transform ${duration}ms ${EASE}` : 'none'
+      el.style.transition = duration ? `transform ${duration}ms ${this._list.easing ?? EASE}` : 'none'
       el.style.transform = transform ? `${shift} ${transform}` : shift
     }
     const moveTo = (i: number, slot: number) => {
@@ -570,12 +700,22 @@ export class Sortable extends Pointrix {
         move(i, by, by)
       }
     }
+    if (this._list.swap) {
+      const trade = (i: number, to: number) => {
+        const x = axis === 'y' ? 0 : middles[to].x - middles[i].x
+        move(i, x, axis === 'x' ? 0 : middles[to].y - middles[i].y)
+      }
+      if (was !== a) trade(was, was)
+      if (b !== a) trade(b, a)
+      if (keyboard || this._preview) trade(a, b)
+      return
+    }
     for (let i = Math.min(was, b); i <= Math.max(was, b); i++) {
       if (i !== a) moveTo(i, step > 0 ? (i > a && i <= b ? i - 1 : i) : i >= b && i < a ? i + 1 : i)
     }
-    if (!keyboard) return
+    if (!keyboard && !this._preview) return
     moveTo(a, b)
-    item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    if (keyboard) item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
 
   _duration(): number {
@@ -597,13 +737,7 @@ export class Sortable extends Pointrix {
       this._placeholder?.remove()
       return
     }
-    if (!this._placeholder) {
-      const { width, height } = s.rects[s.from]
-      this._placeholder = document.createElement('div')
-      this._placeholder.className = PLACEHOLDER
-      this._placeholder.ariaHidden = 'true'
-      this._placeholder.style.cssText = `width:${width}px;height:${height}px;max-width:100%;box-sizing:border-box;border:2px dashed currentColor;border-radius:6px;opacity:0.3`
-    }
+    this._placeholder ??= placeholderOf(s.rects[s.from])
     const items = target.getItems()
     target._insert(this._placeholder, index)
     if (this._aria) announce(getMessages().movedTo(index + 1, items.length + 1), s.item)
@@ -621,6 +755,8 @@ export class Sortable extends Pointrix {
     const label = this._labelOf(item, s.from)
     const before = this._list.rectChecker ? null : item.getBoundingClientRect()
     const focused = document.activeElement as HTMLElement | null
+    const { _preview: preview } = this
+    this._preview = undefined
 
     this._setTarget(null, -1)
     this._sort = this._placeholder = null
@@ -644,6 +780,12 @@ export class Sortable extends Pointrix {
     if (target) {
       if (updateDOM) target._insert(item, newIndex)
       list.splice(newIndex, 0, item)
+    } else if (updateDOM && newIndex !== oldIndex && this._list.swap) {
+      const other = list[oldIndex]
+      const next = other.nextSibling === item ? other : other.nextSibling
+      const { parentElement } = other
+      insert(other, item, item.parentElement!)
+      insert(item, next, parentElement!)
     } else if (updateDOM && newIndex !== oldIndex) {
       // Beside the item it passed last, which decides between two wrappers.
       const down = newIndex > oldIndex
@@ -672,8 +814,16 @@ export class Sortable extends Pointrix {
     if (focused && item.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true })
     const { zIndex = '', position = '' } = saved.get(item)!
     const host = target ?? this
-    host._settle(item, before, { zIndex, position }, updateDOM || cancelled)
+    if (preview) {
+      Object.assign(item.style, { zIndex, position })
+      preview.end(this._destroyed || !item.isConnected ? null : item)
+    } else host._settle(item, before, { zIndex, position }, updateDOM || cancelled)
     if (host._destroyed) host._settling?.()
+    if (s.keyboard) {
+      const event = this._createEvent(new PointerEvent('pointermove'))
+      event.cancelled = cancelled
+      notify('onEnd', event, this)
+    }
   }
 
   _emitEnd(item: HTMLElement, oldIndex: number, newIndex: number, items: HTMLElement[]): void {
@@ -711,7 +861,10 @@ export class Sortable extends Pointrix {
       }
       const { transform } = getComputedStyle(item)
       const rest = transform === 'none' ? '' : ` ${transform}`
-      animation = item.animate([{ transform: `translate(${x}px, ${y}px)${rest}` }, {}], { duration, easing: EASE })
+      animation = item.animate([{ transform: `translate(${x}px, ${y}px)${rest}` }, {}], {
+        duration,
+        easing: this._list.easing ?? EASE,
+      })
       animation.onfinish = end
     }
     if (placed) play()
@@ -721,9 +874,10 @@ export class Sortable extends Pointrix {
 
   _keyDown(e: KeyboardEvent): void {
     const { keyboard = this._aria, handle, group } = this._list
-    if (!keyboard || !this._enabled || e.altKey || e.ctrlKey || e.metaKey) return
+    const action = keyboard && this._enabled && keyAction(e, keyboard)
+    if (!action) return
     const s = this._sort
-    const toggles = e.key === ' ' || e.key === 'Enter'
+    const toggles = action === 'toggle'
     if (!s) {
       const item = this._itemOf(e.target)
       if (toggles && item && isGrip(e.target as Element, item, handle)) {
@@ -732,16 +886,15 @@ export class Sortable extends Pointrix {
       }
       return
     }
-    const direction = arrow(e.key)
-    if (!s.keyboard || !(toggles || direction || e.key === 'Escape')) return
+    if (!s.keyboard) return
     stop(e)
-    if (!direction) {
+    if (typeof action === 'string') {
       if (!e.repeat) this._drop(!toggles)
       return
     }
 
     const axis = this._axis
-    const [dx, dy] = direction
+    const [dx, dy] = action
     const along = axis === 'y' ? dy : axis === 'x' ? dx : dx || dy
     if (!along && group) this._hop(dx || dy)
     else if (s.target)
@@ -841,6 +994,87 @@ export class Sortable extends Pointrix {
     this._leave()
   }
 }
+
+/** Keep the boxes of some lists up to date while the page scrolls. */
+function watch(boxes: Map<Sortable, Box>, lists: Sortable[], moved: () => void): AbortController {
+  const measure = () => {
+    const seen = new Map<Element, Box | undefined>()
+    for (const m of lists) boxes.set(m, m._box(seen))
+  }
+  const again = () => {
+    measure()
+    moved()
+  }
+  measure()
+  return listen(window, { scroll: again, resize: again }, { passive: true, capture: true })
+}
+
+/** A `Draggable` that can be dropped into lists. */
+export class Guest implements Visit {
+  target: Sortable | null = null
+  containers = new Map<Sortable, Box>()
+  slots: Visit['slots']
+  _index = -1
+  _placeholder: HTMLElement | undefined
+  _watching: AbortController
+  _at: Point | undefined
+  _el: HTMLElement
+  _data: unknown
+
+  constructor(el: HTMLElement, group: string, data: unknown) {
+    this._el = el
+    this._data = data
+    const lists = [...(groups.get(group) ?? [])].filter(
+      (m) => !el.contains(m.container) && m._list.accept?.(el, null, data) !== false,
+    )
+    this._watching = watch(this.containers, lists, () => this._at && this.move(this._at))
+  }
+
+  /** Returns the list it is over. */
+  move(at: Point): HTMLElement | undefined {
+    this._at = at
+    const over = listAt(this, at) ?? null
+    const index = over ? over._slotAt(at, this) : -1
+    if (over !== this.target) {
+      for (const [list, on] of [
+        [this.target, false],
+        [over, true],
+      ] as const)
+        mark(list?.container, list?._list.hoverClass ?? 'sortable-hover', on)
+      if (over !== this.slots?.grid) this.slots = undefined
+    } else if (index === this._index) return over?.container
+    this.target = over
+    this._index = index
+    if (over) {
+      over._insert((this._placeholder ??= placeholderOf(this._el.getBoundingClientRect())), index)
+      if (over._aria) announce(getMessages().movedTo(index + 1, over.getItems().length + 1), this._el)
+    } else this._placeholder?.remove()
+    return over?.container
+  }
+
+  /** @param at where it is dropped, or null when it is not */
+  end(at: Point | null): { container: HTMLElement; item: HTMLElement | null } | undefined {
+    if (at) this.move(at)
+    const { target, _index: newIndex, _el: source, _data: data } = this
+    this._watching.abort()
+    this._placeholder?.remove()
+    mark(target?.container, target?._list.hoverClass ?? 'sortable-hover', false)
+    if (!at || !target) return
+    const { updateDOM = true, onAdd, id } = target._list
+    const item = updateDOM ? copyOf(source) : source
+    if (updateDOM) {
+      target._insert(item, newIndex)
+      target.refresh()
+    }
+    safely(() => onAdd?.({ item, source, data, from: null, to: target, oldIndex: -1, newIndex, itemId: id?.(item) }))
+    const list = target.getOrder()
+    if (updateDOM) safely(() => target._emitEnd(item, -1, newIndex, list))
+    if (target._aria) announce(getMessages().dropped(target._labelOf(item, newIndex), newIndex + 1, list.length), item)
+    return { container: target.container, item: updateDOM && item.isConnected ? item : null }
+  }
+}
+
+const visit = (el: HTMLElement, group: string, data: unknown) => new Guest(el, group, data)
 
 /** Insert without resetting iframes, videos and animations, where the browser can. */
 function insert(item: HTMLElement, next: Node | null, parent: Element): void {

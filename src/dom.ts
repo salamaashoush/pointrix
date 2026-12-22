@@ -61,15 +61,25 @@ export function inHandle(target: Element, item: Element, handle?: string | HTMLE
   return !!found && item.contains(found)
 }
 
-/** Direction of an arrow key, as x and y. */
-export function arrow(key: string): [number, number] | undefined {
-  return key === 'ArrowLeft'
-    ? [-1, 0]
-    : key === 'ArrowRight'
-      ? [1, 0]
-      : key === 'ArrowUp'
-        ? [0, -1]
-        : key === 'ArrowDown'
-          ? [0, 1]
-          : undefined
+/** `toggle` picks up and drops. */
+export type KeyAction = 'toggle' | 'cancel' | 'up' | 'down' | 'left' | 'right'
+/** What each key does, by its `KeyboardEvent.key`. */
+export type Keys = Record<string, KeyAction>
+
+const KEYS: Keys = {
+  ' ': 'toggle',
+  Enter: 'toggle',
+  Escape: 'cancel',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+}
+const STEPS: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
+
+/** What a key press asks for: `toggle`, `cancel`, or a direction as x and y. */
+export function keyAction(e: KeyboardEvent, keyboard: unknown): 'toggle' | 'cancel' | [number, number] | undefined {
+  if (e.altKey || e.ctrlKey || e.metaKey) return
+  const action = ((keyboard as { keys?: Keys } | undefined)?.keys ?? KEYS)[e.key]
+  return STEPS[action] ?? action
 }

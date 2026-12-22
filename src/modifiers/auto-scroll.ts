@@ -1,7 +1,10 @@
 import type { Modifier, ModifierContext, Point } from '../types'
 
 export interface AutoScrollOptions {
-  /** What to scroll. Default: every scrollable ancestor, innermost first, then the page. */
+  /**
+   * What to scroll. Default: whatever is under the pointer, the scrollable
+   * ancestors of the element and the page, innermost first.
+   */
   container?: HTMLElement | Window
   /** Top speed, in pixels per 60 Hz frame (default 10). */
   speed?: number
@@ -12,6 +15,8 @@ export interface AutoScrollOptions {
 }
 
 const FRAME = 1000 / 60
+/** How often to look for a scroller under the pointer, in ms. Looking costs a layout. */
+const LOOK = 100
 
 interface Target {
   el: Element
@@ -19,6 +24,12 @@ interface Target {
   endX: number
   endY: number
 }
+
+const targetOf = (el: Element): Target => ({
+  el,
+  endX: el.scrollWidth - el.clientWidth,
+  endY: el.scrollHeight - el.clientHeight,
+})
 
 /** Scrolls while the pointer is near an edge, and keeps going when it is held still there. */
 export class AutoScrollModifier implements Modifier {
@@ -30,6 +41,10 @@ export class AutoScrollModifier implements Modifier {
   /** Parts of a pixel that browsers rounded off. */
   _rest: Point = { x: 0, y: 0 }
   _targets: Target[] | null = null
+  /** Scrollers under the pointer that the element is not in. */
+  _others: Target[] = []
+  _looked = 0
+  _next: ReturnType<typeof setTimeout> | undefined
   _element: Element | null = null
   _onScroll: (() => void) | undefined
   /** Gives scrollers back the styles that would work against us. */
@@ -42,6 +57,8 @@ export class AutoScrollModifier implements Modifier {
 
   onStart(context: ModifierContext): void {
     this._stop()
+    this._others = []
+    this._looked = 0
     this._targets = this._findTargets(context.element)
   }
 
@@ -51,6 +68,11 @@ export class AutoScrollModifier implements Modifier {
     this._onScroll = context.onScroll
     this._pointer.x = context.pointer?.x ?? context.position.x + context.delta.x
     this._pointer.y = context.pointer?.y ?? context.position.y + context.delta.y
+    this._look(context)
+    this._run()
+  }
+
+  _run(): void {
     if (this._frame) return
     this._last = performance.now()
     if (this._scroll(1)) this._frame = requestAnimationFrame(this._tick)
@@ -59,10 +81,37 @@ export class AutoScrollModifier implements Modifier {
   onEnd(): void {
     this._stop()
     this._targets = null
+    this._others = []
+  }
+
+  /** Another list can be under the pointer than the one the element comes from. */
+  _look(context: ModifierContext): void {
+    const { element, pointer } = context
+    const doc = element.ownerDocument
+    if (this._options.container || !pointer || !doc.elementsFromPoint) return
+    const now = performance.now()
+    clearTimeout(this._next)
+    if (now - this._looked < LOOK) {
+      // The pointer may stop before the next look is due.
+      this._next = setTimeout(() => {
+        this._look(context)
+        this._run()
+      }, LOOK)
+      return
+    }
+    this._looked = now
+    const { x, y } = pointer
+    const under = doc.elementsFromPoint(x, y).find((el) => !element.contains(el) && !el.closest('[inert]')) as
+      | HTMLElement
+      | undefined
+    if (!under) return
+    const known = this._targets!
+    this._others = this._ancestors(under).filter(({ el }) => !known.some((t) => t.el === el))
   }
 
   _stop(): void {
     if (this._frame) cancelAnimationFrame(this._frame)
+    clearTimeout(this._next)
     this._frame = 0
     for (const release of this._held.values()) release()
     this._held.clear()
@@ -96,20 +145,19 @@ export class AutoScrollModifier implements Modifier {
 
   _findTargets(element: HTMLElement): Target[] {
     this._element = element
-    const target = (el: Element): Target => ({
-      el,
-      endX: el.scrollWidth - el.clientWidth,
-      endY: el.scrollHeight - el.clientHeight,
-    })
-    if (this._options.container) return [target(this._options.container)]
+    if (this._options.container) return [targetOf(this._options.container)]
     const doc = element.ownerDocument
-    const page = doc.scrollingElement ?? doc.documentElement
+    return [...this._ancestors(element.parentElement), targetOf(doc.scrollingElement ?? doc.documentElement)]
+  }
+
+  _ancestors(from: HTMLElement | null): Target[] {
     const found: Target[] = []
-    for (let el = element.parentElement; el && el !== page && el !== doc.body; el = el.parentElement) {
+    for (let el = from; el; el = el.parentElement) {
+      const { body, documentElement, scrollingElement } = el.ownerDocument
+      if (el === body || el === documentElement || el === scrollingElement) break
       const { overflowX, overflowY } = getComputedStyle(el)
-      if (/auto|scroll/.test(overflowX + overflowY)) found.push(target(el))
+      if (/auto|scroll/.test(overflowX + overflowY)) found.push(targetOf(el))
     }
-    found.push(target(page))
     return found
   }
 
@@ -157,7 +205,7 @@ export class AutoScrollModifier implements Modifier {
     const { speed, margin } = this._options
     let doneX = false
     let doneY = false
-    for (const target of this._targets ?? []) {
+    for (const target of this._targets ? [...this._others, ...this._targets] : []) {
       const { el } = target
       const page = el === el.ownerDocument.scrollingElement || el === el.ownerDocument.documentElement
       const r = page ? null : el.getBoundingClientRect()

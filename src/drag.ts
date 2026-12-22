@@ -4,10 +4,15 @@ import { Pointrix } from './nano'
 import type { InteractionEvent, PointrixOptions } from './nano'
 import type { Modifier, ModifierContext, Point } from './types'
 import { applyModifiers, prefersReducedMotion, runModifiers } from './types'
-import { arrow, clamp, find, inHandle, isGrip, listen, stop } from './dom'
+import { clamp, find, inHandle, isGrip, keyAction, listen, mark, safely, stop } from './dom'
+import type { Keys } from './dom'
 import { Space, readPlacement, steady, writePlacement } from './space'
 import type { Placement } from './space'
+import { coast } from './coast'
+import type { Momentum } from './coast'
 import { drops } from './drops'
+import type { Overlay, Preview } from './overlay'
+import type { Guest } from './sortable'
 import { setDraggableAttrs, setDraggingAttrs, clearDraggableAttrs, announce, getMessages } from './aria'
 
 export interface DragOptions extends PointrixOptions {
@@ -21,6 +26,8 @@ export interface DragOptions extends PointrixOptions {
    *    per drag from the initial movement direction.
    */
   axis?: 'x' | 'y' | 'xy' | 'auto'
+  /** Start only when the first movement goes along this axis. Anything else is left to the page, or to a list around it. */
+  startAxis?: 'x' | 'y'
   handle?: string | HTMLElement
   bounds?: 'parent' | HTMLElement | { left?: number; top?: number; right?: number; bottom?: number }
   grid?: { x: number; y: number }
@@ -31,9 +38,29 @@ export interface DragOptions extends PointrixOptions {
    * - `minSpeed` is px/s below which momentum stops. Default 5.
    * - `minVelocity` is px/s at lift-off required to start momentum. Default 10.
    */
-  momentum?: boolean | { friction?: number; minSpeed?: number; minVelocity?: number }
+  momentum?: boolean | Momentum
   modifiers?: Modifier[]
+  /** Take part in drop zones (default false). */
   droppable?: boolean
+  /**
+   * Can be dropped into every `Sortable` of this group. The element stays, and
+   * the list gets a copy, or with `updateDOM: false` only the `onAdd` event.
+   */
+  group?: string
+  /** Anything that drop zones and lists should know about this element. */
+  data?: unknown
+  /** Class on the element while it is dragged. */
+  dragClass?: string
+  /**
+   * Drag a copy in the top layer, where nothing clips it, and leave the
+   * element where it is. Pass `overlay()` from `pointrix/overlay`.
+   */
+  overlay?: Overlay
+  /**
+   * Show the position yourself, on a canvas or with other styles. The element
+   * is then not moved, and this runs for every change, momentum included.
+   */
+  render?: (position: Point, element: HTMLElement) => void
   cursorChecker?: (action: 'idle' | 'grab' | 'grabbing') => string
   onDragStart?: (event: DragEvent) => void
   onDragMove?: (event: DragEvent) => void
@@ -43,9 +70,10 @@ export interface DragOptions extends PointrixOptions {
   /**
    * Keyboard dragging: Space or Enter picks up and drops, arrows move, Shift
    * moves further, Escape puts back. On by default unless `aria` is false.
-   * `step` is in pixels (default 10, or one `grid` cell).
+   * `step` is in pixels (default 10, or one `grid` cell). `keys` replaces the
+   * keys, as in `{ w: 'up', x: 'toggle' }`.
    */
-  keyboard?: boolean | { step?: number; largeStep?: number }
+  keyboard?: boolean | { step?: number; largeStep?: number; keys?: Keys }
 }
 
 export interface DragEvent extends InteractionEvent {
@@ -58,6 +86,8 @@ export interface DragEvent extends InteractionEvent {
   totalY: number
   velocityX: number
   velocityY: number
+  /** The drop zone it is over, as of the last frame. In `onDragEnd`, the one that took the drop. */
+  over: HTMLElement | null
 }
 
 interface Bounds {
@@ -78,6 +108,9 @@ export class Draggable extends Pointrix {
   /** Ends whatever moves the element after release: momentum or a snap-back. */
   _halt: (() => void) | undefined
   _keys: AbortController
+  _preview: Preview | undefined
+  _guest: Guest | undefined
+  _over: HTMLElement | null = null
   _context = {
     position: { x: 0, y: 0 },
     velocity: { x: 0, y: 0 },
@@ -85,6 +118,8 @@ export class Draggable extends Pointrix {
     size: { width: 0, height: 0 },
     onScroll: () => {
       this._space.follow()
+      // What is under the pointer may have moved even if the element did not.
+      this._invalidate()
       this._flush()
     },
   } as unknown as ModifierContext
@@ -97,7 +132,7 @@ export class Draggable extends Pointrix {
     this._maxPointers = 1
     this._setCursor('idle')
     this._describe()
-    this._keys = listen(element, { keydown: (e) => this._keyDown(e), blur: () => this._endVirtual() })
+    this._keys = listen(element, { keydown: (e) => this._keyDown(e), blur: () => this.release() })
   }
 
   _describe(): void {
@@ -113,6 +148,28 @@ export class Draggable extends Pointrix {
     this._element.style.cursor = cursorChecker ? cursorChecker(action) : action === 'grabbing' ? action : 'grab'
   }
 
+  _heads(dx: number, dy: number): boolean {
+    const { startAxis } = this._drag
+    return !startAxis || (startAxis === 'x' ? Math.abs(dx) >= Math.abs(dy) : Math.abs(dy) >= Math.abs(dx))
+  }
+
+  /** Read where the element is. With `render` only we know that. */
+  _read(): void {
+    if (!this._drag.render) readPlacement(this._element, this._place)
+    else if (Number.isNaN(this._place.x)) this._place = { x: 0, y: 0, rest: '' }
+  }
+
+  _write(): void {
+    const { _place: place, _preview: preview, _from: from } = this
+    if (preview) {
+      const { x, y } = this._space.toScreen(place.x - from.x, place.y - from.y)
+      preview.move(x, y)
+    } else if (this._drag.render) this._drag.render({ x: place.x, y: place.y }, this._element)
+    else writePlacement(this._element, place)
+  }
+
+  _visibleRect = (): DOMRect => this._preview?.element.getBoundingClientRect() ?? this.getRect()
+
   _wants(e: PointerEvent): boolean {
     return inHandle(e.target as Element, this._element, this._drag.handle)
   }
@@ -125,32 +182,34 @@ export class Draggable extends Pointrix {
   _keyDown(e: KeyboardEvent): void {
     const { aria, handle, grid } = this._drag
     const keyboard = this._drag.keyboard ?? aria !== false
-    if (!keyboard || e.altKey || e.ctrlKey || e.metaKey) return
-    const direction = arrow(e.key)
+    const action = keyboard && keyAction(e, keyboard)
+    if (!action) return
 
-    if (e.key === ' ' || e.key === 'Enter') {
+    if (action === 'toggle') {
       if (this._virtual) {
         stop(e)
-        if (!e.repeat) this._endVirtual()
+        if (!e.repeat) this.release()
       } else if (isGrip(e.target as Element, this._element, handle)) {
         stop(e)
         if (e.repeat) return
         this._halt?.()
-        const { left, top, width, height } = this.getRect()
-        const { x, y } = this.getOrigin()
-        this._startVirtual(left + width / 2 - x, top + height / 2 - y)
+        this.grab()
       }
-    } else if (direction && this._virtual) {
+    } else if (this._virtual) {
       stop(e)
+      if (action === 'cancel') {
+        this.cancel(true)
+        return
+      }
       const { step = 10, largeStep = step * 5 } = keyboard === true ? {} : keyboard
       const distance = e.shiftKey ? largeStep : step
-      const dx = direction[0] * Math.max(distance, grid?.x ?? 0) * this._space.scaleX
-      const dy = direction[1] * Math.max(distance, grid?.y ?? 0) * this._space.scaleY
+      const dx = action[0] * Math.max(distance, grid?.x ?? 0) * this._space.scaleX
+      const dy = action[1] * Math.max(distance, grid?.y ?? 0) * this._space.scaleY
       const { x, y } = this._place
-      this._moveVirtual(dx, dy)
+      this.moveBy(dx, dy)
       // Held back by bounds: undo, or the way back would need the same number of presses.
-      if (this._place.x === x && this._place.y === y) this._moveVirtual(-dx, -dy)
-      this._element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      if (this._place.x === x && this._place.y === y) this.moveBy(-dx, -dy)
+      ;(this._preview?.element ?? this._element).scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }
   }
 
@@ -216,8 +275,9 @@ export class Draggable extends Pointrix {
 
   _onStart(e: InteractionEvent): void {
     const el = this._element
-    const { aria, onDragStart, droppable, axis } = this._drag
-    if (aria !== false) {
+    const { aria, onDragStart, droppable, axis, render, overlay, group, data, dragClass } = this._drag
+    const said = aria !== false && !this._quiet
+    if (said) {
       setDraggingAttrs(el, true)
       announce(getMessages().dragPickedUp, el)
     }
@@ -225,21 +285,29 @@ export class Draggable extends Pointrix {
     this._halt?.()
     this._axis = axis
     // Always from the DOM: a Resizable or the page's own code may have moved the element.
-    const { x, y } = readPlacement(el, this._place)
+    this._read()
+    const { x, y } = this._place
     this._from = { x, y }
+    this._over = null
     // Custom geometry knows nothing of the page, and is never mixed with real measurements.
     if (!this._drag.rectChecker)
-      this._space.capture(el, this._place, this._virtual ? undefined : () => this._invalidate(), () => ({
-        x: this._place.x - x,
-        y: this._place.y - y,
-      }))
+      this._space.capture(
+        el,
+        this._place,
+        this._virtual ? undefined : () => this._invalidate(),
+        render || overlay ? null : () => ({ x: this._place.x - x, y: this._place.y - y }),
+      )
+    if (overlay && !this._quiet) this._preview = overlay(el, this._space.turn + this._place.rest)
+    mark(el, dragClass, true)
     this._setCursor('grabbing')
-    el.style.willChange = 'transform'
+    if (!render && !overlay) el.style.willChange = 'transform'
     this._bounds = this._findBounds()
 
     this._startModifiers()
     onDragStart?.(this._toDragEvent(e, 0, 0))
-    if (droppable && this._active) drops.manager?.onDragStart(el)
+    const onMoved = () => this._invalidate()
+    if (droppable && this._active) drops.manager?.onDragStart(el, { data, aria: said, onMoved })
+    if (group && this._active) this._guest = drops.visit?.(el, group, data)
   }
 
   _onMove(e: InteractionEvent): void {
@@ -270,16 +338,27 @@ export class Draggable extends Pointrix {
       place.x = position.x
       place.y = position.y
     }
-    writePlacement(this._element, place)
+    this._write()
 
     const event = this._toDragEvent(e, axis === 'y' ? 0 : total.x, axis === 'x' ? 0 : total.y)
     onDragMove?.(event)
-    if (droppable && this._active) drops.manager?.onDragMove(this._element, current, event, () => this.getRect())
+    if (!this._active) return
+    const list = this._guest?.move(this._onScreen(current))
+    if (!droppable || !this._active) return
+    drops.manager?.onDragMove(this._element, this._onScreen(current), event, this._visibleRect, list)
+    this._over = drops.manager?.zoneOf(this._element)?.element ?? null
+  }
+
+  /** Undo the origin, which zones and lists know nothing of. */
+  _onScreen(p: Point): Point {
+    if (!this._drag.origin) return p
+    const { x, y } = this.getOrigin()
+    return { x: p.x + x, y: p.y + y }
   }
 
   _onEnd(e: InteractionEvent, revert: boolean): void {
     const el = this._element
-    const { aria, modifiers, droppable, momentum, onDragEnd } = this._drag
+    const { aria, modifiers, droppable, momentum, onDragEnd, dragClass } = this._drag
     const { _place: place, _from: from } = this
     const { velocity, current } = e.pointers[0]
     const { cancelled } = e
@@ -291,7 +370,8 @@ export class Draggable extends Pointrix {
     this._space.release()
     this._setCursor('grab')
     el.style.willChange = ''
-    if (aria !== false) {
+    mark(el, dragClass, false)
+    if (aria !== false && !this._quiet) {
       setDraggingAttrs(el, false)
       announce(getMessages()[cancelled ? 'dragCancelled' : 'dragDropped'], el)
     }
@@ -311,14 +391,33 @@ export class Draggable extends Pointrix {
     event.x = place.x
     event.y = place.y
 
-    if (droppable && !cancelled) drops.manager?.onDragEnd(el, current, event, () => this.getRect())
-    else drops.manager?.onDragCancel(el)
+    const { _guest: guest, _preview: preview } = this
+    this._guest = this._preview = undefined
+    const at = this._onScreen(current)
+    const rect = preview?.element.getBoundingClientRect()
+    const list = guest?.end(cancelled ? null : at)
+    if (droppable && !cancelled)
+      this._over = drops.manager?.onDragEnd(el, at, event, () => rect ?? this.getRect(), list?.container) ?? null
+    else {
+      drops.manager?.onDragCancel(el)
+      this._over = null
+    }
+    event.over = this._over
 
     let resting = true
-    if (this._destroyed) resting = false
+    if (preview) {
+      // The element never left. Only its copy has somewhere to go, unless a zone took it.
+      Object.assign(place, from)
+      resting = false
+    } else if (list && !this._destroyed) {
+      Object.assign(place, from)
+      this._write()
+    } else if (this._destroyed) resting = false
     else if (place.x !== x || place.y !== y) resting = !this._glide()
     else if (momentum && !cancelled && e.input === 'pointer') resting = !this._throw(v)
-    onDragEnd?.(event)
+    safely(() => onDragEnd?.(event))
+    const landing = this._destroyed ? null : (list?.item ?? (this._over ? null : el))
+    preview?.end(landing, () => this._destroyed || this._active || this._settle())
     if (resting && !this._destroyed) this._settle()
   }
 
@@ -329,7 +428,7 @@ export class Draggable extends Pointrix {
   /** Move to the current placement with a transition. Returns false if motion is unwanted. */
   _glide(): boolean {
     const el = this._element
-    const animate = !prefersReducedMotion()
+    const animate = !prefersReducedMotion() && !this._drag.render
     if (animate) {
       const { transition } = el.style
       el.style.transition = 'transform 300ms cubic-bezier(0.25, 1, 0.5, 1)'
@@ -349,49 +448,41 @@ export class Draggable extends Pointrix {
         writePlacement(el, this._place)
       }
     }
-    writePlacement(el, this._place)
+    this._write()
     return animate
   }
 
   /** Keep moving with the speed of the release. Returns false if it was too slow for that. */
   _throw(v: Point): boolean {
-    const { momentum } = this._drag
-    const { friction = 0.13, minSpeed = 5, minVelocity = 10 } = momentum === true ? {} : momentum || {}
-    const { _place: place, _bounds: b } = this
-    const slower = (limit: number) => Math.max(Math.abs(v.x), Math.abs(v.y)) <= limit
-    if (prefersReducedMotion() || slower(minVelocity)) return false
-
-    let last = performance.now()
-    const step = (now: number) => {
-      // The cap keeps a tab that was in the background from jumping.
-      const dt = clamp(now - last, 0, 100) / 1000
-      last = now
-      const decay = friction ** dt
-      for (const [k, min, max] of [
-        ['x', b?.left, b?.right],
-        ['y', b?.top, b?.bottom],
-      ] as const) {
-        v[k] *= decay
-        const next = place[k] + v[k] * dt
-        place[k] = b ? clamp(next, min!, max!) : next
-        if (place[k] !== next) v[k] *= -0.5
-      }
-      writePlacement(this._element, place)
-      if (slower(minSpeed)) {
+    const { momentum, render } = this._drag
+    const { _place: place, _bounds: b, _element: el } = this
+    const end = coast(
+      v,
+      momentum,
+      (dt) => {
+        for (const [k, min, max] of [
+          ['x', b?.left, b?.right],
+          ['y', b?.top, b?.bottom],
+        ] as const) {
+          const next = place[k] + v[k] * dt
+          place[k] = b ? clamp(next, min!, max!) : next
+          if (place[k] !== next) v[k] *= -0.5
+        }
+        this._write()
+      },
+      () => {
         this._halt!()
         this._settle()
-      } else {
-        frame = requestAnimationFrame(step)
-      }
-    }
-    let frame = requestAnimationFrame(step)
-    this._element.style.willChange = 'transform'
-    const unsteady = steady(this._element)
+      },
+    )
+    if (!end) return false
+    if (!render) el.style.willChange = 'transform'
+    const unsteady = render ? undefined : steady(el)
     this._halt = () => {
-      cancelAnimationFrame(frame)
-      unsteady()
+      end()
+      unsteady?.()
       this._halt = undefined
-      this._element.style.willChange = ''
+      el.style.willChange = ''
     }
     return true
   }
@@ -407,20 +498,21 @@ export class Draggable extends Pointrix {
     event.totalY = totalY
     event.velocityX = velocity.x
     event.velocityY = velocity.y
+    event.over = this._over
     return event
   }
 
   /** Move the element, stopping any momentum. Keeps its rotation and scale. */
   setPosition(x: number, y: number): void {
     this._halt?.()
-    readPlacement(this._element, this._place)
+    this._read()
     this._place.x = x
     this._place.y = y
-    writePlacement(this._element, this._place)
+    this._write()
   }
 
   getPosition(): Point {
-    if (Number.isNaN(this._place.x)) readPlacement(this._element, this._place)
+    if (Number.isNaN(this._place.x)) this._read()
     return { x: this._place.x, y: this._place.y }
   }
 
@@ -443,10 +535,13 @@ export class Draggable extends Pointrix {
   }
 
   destroy(): void {
-    const { aria, modifiers } = this._drag
+    const { aria, modifiers, dragClass } = this._drag
     if (this._active) {
       runModifiers(modifiers, 'onEnd', this._context)
       drops.manager?.onDragCancel(this._element)
+      this._guest?.end(null)
+      this._preview?.end(null)
+      mark(this._element, dragClass, false)
     }
     super.destroy()
     this._keys.abort()

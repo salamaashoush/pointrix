@@ -9,7 +9,7 @@ export interface SnapEdgeTarget {
 }
 
 export interface SnapEdgesOptions {
-  targets: SnapEdgeTarget[]
+  targets: Array<SnapEdgeTarget | ((context: ModifierContext) => SnapEdgeTarget | null | undefined)>
   range?: number
 }
 
@@ -33,7 +33,9 @@ export class SnapEdgesModifier implements Modifier {
     let right = pos.x + size.width
     let bottom = pos.y + size.height
 
-    for (const target of this.options.targets) {
+    for (const entry of this.options.targets) {
+      const target = typeof entry === 'function' ? entry(context) : entry
+      if (!target) continue
       const range = target.range ?? defaultRange
 
       if (edges.left && target.left !== undefined && Math.abs(left - target.left) <= range) {

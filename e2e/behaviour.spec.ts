@@ -450,7 +450,7 @@ test.describe('sorting', () => {
     const c = page.locator('#C')
     await expect(c).toHaveAttribute('aria-posinset', '3')
     await expect(c).toHaveAttribute('aria-roledescription', 'sortable')
-    expect(await c.evaluate((el) => [el.style.touchAction, el.style.cursor])).toEqual(['none', 'grab'])
+    expect(await c.evaluate((el) => [el.style.touchAction, el.style.cursor])).toEqual(['manipulation', 'grab'])
   })
 })
 
@@ -484,6 +484,33 @@ test.describe('touch', () => {
 
   test('a hold sorts, a swipe scrolls', async ({ page }) => {
     await page.evaluate(() => pointrix.sortable(list('ABCDEF'), { holdDelay: 200, touchAction: 'pan-y' }))
+    const f = await finger(page)
+    await f.down([50, 220])
+    await f.move([
+      [50, 220],
+      [50, 60],
+    ])
+    await f.up()
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(80)
+    expect(await order(page)).toBe('ABCDEF')
+
+    // While the page still coasts, browsers let nothing stop a scroll.
+    await page.waitForTimeout(700)
+    await page.evaluate(() => scrollTo(0, 0))
+    await page.waitForTimeout(100)
+    await f.down([50, 60])
+    await page.waitForTimeout(300)
+    await f.move([
+      [50, 60],
+      [50, 150],
+    ])
+    await f.up()
+    expect(await page.evaluate(() => scrollY)).toBe(0)
+    expect(await order(page)).toBe('ACDBEF')
+  })
+
+  test('by default: a hold sorts, a swipe scrolls', async ({ page }) => {
+    await page.evaluate(() => pointrix.sortable(list('ABCDEF'), {}))
     const f = await finger(page)
     await f.down([50, 220])
     await f.move([

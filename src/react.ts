@@ -9,10 +9,11 @@
 // only options that really changed reach it. For imperative access pass a ref
 // object as the second argument.
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefCallback, RefObject } from 'react'
 import * as binders from './creators'
 import type { Binding } from './binding'
+import { watchState } from './nano'
 
 // React warns about layout effects while rendering on a server.
 const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
@@ -47,6 +48,29 @@ export const useDropzone = /* @__PURE__ */ createHook(binders.dropzone)
 export const useSortable = /* @__PURE__ */ createHook(binders.sortable)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createHook(binders.interactable)
+
+/**
+ * Render with the state of an instance. Pass the ref object that the hook got
+ * as its second argument, and read a plain value:
+ *
+ *   const drag = useRef(null)
+ *   const ref = useDraggable(options, drag)
+ *   const dragging = useInstanceState(drag, (d) => d.interacting)
+ */
+export function useInstanceState<T, R extends string | number | boolean | null | undefined>(
+  instanceRef: RefObject<T | null>,
+  read: (instance: T) => R,
+): R | undefined {
+  const [state, setState] = useState<R>()
+  const latest = useRef(read)
+  latest.current = read
+  useEffect(() => {
+    const update = () => setState(instanceRef.current ? latest.current(instanceRef.current) : undefined)
+    update()
+    return watchState(update)
+  }, [instanceRef])
+  return state
+}
 
 /**
  * useMemo wrapper that memoizes a plain options object by shallow comparison
@@ -98,5 +122,6 @@ export default {
   useDropzone,
   useSortable,
   useInteractable,
+  useInstanceState,
   useStableOptions,
 }

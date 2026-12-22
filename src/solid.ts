@@ -9,7 +9,7 @@
 
 import * as Solid from 'solid-js'
 import * as binders from './creators'
-import { createSignalAdapter } from './signals'
+import { createSignalAdapter, createStateAdapter } from './signals'
 
 const adapt = /* @__PURE__ */ createSignalAdapter({
   onCleanup: Solid.onCleanup,
@@ -30,6 +30,9 @@ export const createDropzone = /* @__PURE__ */ adapt(binders.dropzone)
 export const createSortable = /* @__PURE__ */ adapt(binders.sortable)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const createInteractable = /* @__PURE__ */ adapt(binders.interactable)
+
+/** The state of an instance as a signal: `createInstanceState(drag, (d) => d.interacting)`. */
+export const createInstanceState = /* @__PURE__ */ createStateAdapter(Solid.createSignal as never, Solid.onCleanup)
 
 export type { Handle, Reactive } from './signals'
 export type {

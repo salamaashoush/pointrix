@@ -3,21 +3,55 @@
 import type { DragEvent } from './drag'
 import { find, listen, mark, safely } from './dom'
 import { drops } from './drops'
-import { setDropzoneAttrs, clearDropzoneAttrs } from './aria'
+import { announce, clearDropzoneAttrs, getMessages, setDropzoneAttrs, zoneName } from './aria'
+import { notify } from './nano'
+import { toTop, visibleBox } from './visible'
+import type { Box } from './visible'
 
 export interface DropEvent {
   target: HTMLElement
   draggable: HTMLElement
+  /** The `data` option of what is dragged. */
+  data: unknown
+  /** Missing when an item of a `Sortable` is dragged. */
   dragEvent?: DragEvent
   overlap: number
+  /**
+   * Turn this drag away. The zone is left, and gets nothing more until the
+   * draggable has been somewhere else. In `onActivate` it counts for the whole
+   * drag, and in `onDrop` the drop does not count.
+   */
+  reject(): void
+}
+
+/** What an `overlap` function can go by. All of it in the same coordinates. */
+export interface Overlap {
+  pointer: Point
+  /** The dragged element, or its overlay. */
+  draggable: Box
+  /** The visible part of the zone. */
+  zone: Box
+  draggableElement: HTMLElement
+  zoneElement: HTMLElement
 }
 
 export interface DropzoneOptions {
-  accept?: string | ((draggable: HTMLElement) => boolean)
-  overlap?: 'pointer' | 'center' | number
+  /** Which draggables can be dropped: a selector, or a function that also gets their `data`. */
+  accept?: string | ((draggable: HTMLElement, data: unknown) => boolean)
+  /**
+   * When a draggable is over the zone: with the pointer (default), with its
+   * centre, with at least this share of its area, or whenever a function
+   * returns more than 0. Among zones with a function, the highest number wins.
+   */
+  overlap?: 'pointer' | 'center' | number | ((overlap: Overlap) => number)
+  /**
+   * Only one zone gets a drop. Of several under the pointer the highest
+   * priority wins (default 0), then the innermost, then the later in the page.
+   */
+  priority?: number
   activeClass?: string
   hoverClass?: string
-  /** Enable ARIA attributes (default: true) */
+  /** Enable ARIA attributes and announcements (default: true) */
   aria?: boolean
   /**
    * Custom geometry resolver — replaces `getBoundingClientRect()` for the
@@ -40,11 +74,31 @@ interface Point {
   y: number
 }
 
-function rectContainsPoint(rect: DOMRect, point: Point): boolean {
+const centre = (b: Box): Point => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })
+const near = (distance: number) => 1 / (1 + distance)
+
+/** An `overlap` that always picks the zone whose centre is nearest, even when none is touched. */
+export function closestCenter({ draggable, zone }: Overlap): number {
+  const a = centre(draggable)
+  const b = centre(zone)
+  return near(Math.hypot(a.x - b.x, a.y - b.y))
+}
+
+/** An `overlap` that always picks the zone whose corners are nearest, which suits zones of very different sizes. */
+export function closestCorners({ draggable: a, zone: b }: Overlap): number {
+  let sum = 0
+  for (const x of ['left', 'right'] as const)
+    for (const y of ['top', 'bottom'] as const) sum += Math.hypot(a[x] - b[x], a[y] - b[y])
+  return near(sum / 4)
+}
+
+function rectContainsPoint(rect: Box, point: Point): boolean {
+  // Clipped away altogether, or not displayed.
+  if (!rect.width && !rect.height) return false
   return point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
 }
 
-function computeOverlapRatio(draggableRect: DOMRect, dropzoneRect: DOMRect): number {
+function computeOverlapRatio(draggableRect: Box, dropzoneRect: Box): number {
   const overlapX = Math.max(
     0,
     Math.min(draggableRect.right, dropzoneRect.right) - Math.max(draggableRect.left, dropzoneRect.left),
@@ -72,7 +126,7 @@ export class Dropzone {
    * forced-sync-layout operation; with N zones it dominates drag-frame cost.
    * The manager refreshes this at drag-start and when the page scrolls/resizes.
    */
-  _cachedRect: DOMRect | null = null
+  _cachedRect: Box | null = null
 
   get enabled(): boolean {
     return this._enabled
@@ -101,19 +155,17 @@ export class Dropzone {
     return this._active.size > 0
   }
 
-  accepts(draggableEl: HTMLElement): boolean {
+  accepts(draggableEl: HTMLElement, data?: unknown): boolean {
     if (!this._enabled) return false
     const { accept } = this._options
     if (!accept) return true
-    if (typeof accept === 'function') return accept(draggableEl)
+    if (typeof accept === 'function') return accept(draggableEl, data)
     return draggableEl.matches(accept)
   }
 
   /** Cache/refresh the rect. Called by DropzoneManager at drag start and on scroll. */
-  refreshRect(): void {
-    this._cachedRect = this._options.rectChecker
-      ? this._options.rectChecker(this.element)
-      : this.element.getBoundingClientRect()
+  refreshRect(seen: Map<Element, Box | undefined> = new Map()): void {
+    this._cachedRect = this._options.rectChecker?.(this.element) ?? visibleBox(this.element, seen)
   }
 
   /** Clear the cached rect after a drag ends. */
@@ -126,10 +178,9 @@ export class Dropzone {
    * (during drag). Accepts an optional pre-measured draggable rect to avoid
    * duplicate getBoundingClientRect calls when multiple zones need it.
    */
-  checkOverlap(draggableEl: HTMLElement, pointerPos: Point, draggableRect?: DOMRect): number {
-    const dropRect =
-      this._cachedRect ??
-      (this._options.rectChecker ? this._options.rectChecker(this.element) : this.element.getBoundingClientRect())
+  checkOverlap(draggableEl: HTMLElement, pointerPos: Point, draggableRect?: Box): number {
+    if (!this._cachedRect) this.refreshRect()
+    const dropRect = this._cachedRect!
     const mode = this._options.overlap ?? 'pointer'
 
     if (mode === 'pointer') {
@@ -140,15 +191,35 @@ export class Dropzone {
     // use it. Otherwise fall back to measuring the draggable directly.
     const dragRect = draggableRect ?? draggableEl.getBoundingClientRect()
 
-    if (mode === 'center') {
-      const cx = dragRect.left + dragRect.width / 2
-      const cy = dragRect.top + dragRect.height / 2
-      return rectContainsPoint(dropRect, { x: cx, y: cy }) ? 1 : 0
+    if (typeof mode === 'function') {
+      const score = mode({
+        pointer: pointerPos,
+        draggable: dragRect,
+        zone: dropRect,
+        draggableElement: draggableEl,
+        zoneElement: this.element,
+      })
+      return Math.max(0, +score || 0)
     }
+
+    if (mode === 'center') return rectContainsPoint(dropRect, centre(dragRect)) ? 1 : 0
 
     // Numeric threshold mode
     const ratio = computeOverlapRatio(dragRect, dropRect)
-    return ratio >= (mode as number) ? ratio : 0
+    return ratio >= mode ? ratio : 0
+  }
+
+  /** Whether this zone gets the drop rather than another one that is hit too. */
+  _beats(other: Dropzone, score: number, otherScore: number): boolean {
+    const { overlap, priority = 0 } = this._options
+    const { overlap: otherOverlap, priority: otherPriority = 0 } = other._options
+    if (priority !== otherPriority) return priority > otherPriority
+    if (typeof overlap === 'function' && typeof otherOverlap === 'function' && score !== otherScore)
+      return score > otherScore
+    // Later in the document is inside, or painted on top.
+    const { DOCUMENT_POSITION_FOLLOWING: follows, DOCUMENT_POSITION_DISCONNECTED: apart } = Node
+    const position = other.element.compareDocumentPosition(this.element)
+    return !(position & apart) && !!(position & follows)
   }
 
   activate(draggableEl: HTMLElement) {
@@ -206,8 +277,10 @@ export class Dropzone {
     return {
       target: this.element,
       draggable: draggableEl,
+      data: DropzoneManager.dataOf(draggableEl),
       dragEvent,
       overlap,
+      reject: () => DropzoneManager.reject(this, draggableEl),
     }
   }
 
@@ -241,12 +314,29 @@ export class Dropzone {
   }
 }
 
+export interface DragInfo {
+  data?: unknown
+  /** Say aloud which zone it is over (default true). */
+  aria?: boolean
+  /** Called when zones have moved, so what is under the pointer may be another one. */
+  onMoved?: () => void
+}
+
+/** One element that is being dragged. */
+interface Drag extends DragInfo {
+  zone: Dropzone | null
+  score: number
+  refused: Set<Dropzone>
+  /** From the element's window to the one zones are measured in. */
+  map: ((b: Box) => Box) | undefined
+}
+
 class DropzoneManagerSingleton {
   _zones = new Set<Dropzone>()
-  _drags = new Set<HTMLElement>()
+  _drags = new Map<HTMLElement, Drag>()
   /** Zones that appeared during a drag. */
   _late = new Set<Dropzone>()
-  _listening: AbortController | undefined
+  _listening: AbortController[] = []
 
   register(zone: Dropzone) {
     this._zones.add(zone)
@@ -256,36 +346,66 @@ class DropzoneManagerSingleton {
   unregister(zone: Dropzone) {
     this._zones.delete(zone)
     this._late.delete(zone)
+    for (const drag of this._drags.values()) if (drag.zone === zone) drag.zone = null
+  }
+
+  dataOf(draggableEl: HTMLElement): unknown {
+    return this._drags.get(draggableEl)?.data
+  }
+
+  /** The zone that would get a drop now. */
+  zoneOf(draggableEl: HTMLElement): Dropzone | null {
+    return this._drags.get(draggableEl)?.zone ?? null
+  }
+
+  reject(zone: Dropzone, draggableEl: HTMLElement): void {
+    const drag = this._drags.get(draggableEl)
+    if (!drag) return
+    drag.refused.add(zone)
+    if (drag.zone === zone) drag.zone = null
+    zone.leave(draggableEl)
   }
 
   /** Re-measure every active zone's rect. Called on scroll/resize during a drag. */
   _refreshRects(): void {
+    const seen = new Map<Element, Box | undefined>()
     for (const zone of this._zones) {
-      if (zone.isActive) zone.refreshRect()
+      if (zone.isActive) zone.refreshRect(seen)
     }
   }
 
-  onDragStart(draggableEl: HTMLElement) {
-    this._drags.add(draggableEl)
-    for (const zone of this._zones) this._activate(zone, draggableEl)
+  onDragStart(draggableEl: HTMLElement, info: DragInfo = {}) {
+    this._drags.set(draggableEl, { ...info, zone: null, score: 0, refused: new Set(), map: toTop(draggableEl) })
+    const seen = new Map<Element, Box | undefined>()
+    for (const zone of this._zones) this._activate(zone, draggableEl, seen)
     // Start listening only once per session, even with nested drags
     // (e.g. multi-touch). Use capture + passive for perf.
-    if (this._listening || !this._drags.size) return
-    const refresh = () => this._refreshRects()
-    this._listening = listen(
-      window,
-      { scroll: refresh, resize: refresh, transitionend: refresh, animationend: refresh },
-      { passive: true, capture: true },
+    if (this._listening.length || !this._drags.size) return
+    const refresh = () => {
+      this._refreshRects()
+      for (const drag of this._drags.values()) drag.onMoved?.()
+    }
+    const views = new Set<Window>([window])
+    for (const { element } of this._zones) views.add(element.ownerDocument.defaultView ?? window)
+    this._listening = Array.from(views, (view) =>
+      listen(
+        view,
+        { scroll: refresh, resize: refresh, transitionend: refresh, animationend: refresh },
+        { passive: true, capture: true },
+      ),
     )
   }
 
-  _activate(zone: Dropzone, draggableEl: HTMLElement) {
+  _activate(zone: Dropzone, draggableEl: HTMLElement, seen?: Map<Element, Box | undefined>) {
     // A callback of an earlier zone may have ended the drag.
-    if (!this._drags.has(draggableEl) || !zone.accepts(draggableEl)) return
+    const drag = this._drags.get(draggableEl)
+    if (!drag || !zone.accepts(draggableEl, drag.data)) return
     safely(() => zone.activate(draggableEl))
-    zone.refreshRect()
+    if (drag.refused.has(zone)) safely(() => zone.deactivate(draggableEl))
+    else zone.refreshRect(seen)
   }
 
+  /** @param inside a list the draggable is over: zones around it do not count */
   onDragMove(
     draggableEl: HTMLElement,
     pointerPos: Point,
@@ -294,44 +414,61 @@ class DropzoneManagerSingleton {
      * Optional rect provider for the draggable. Draggables pass this so a
      * `rectChecker` on the draggable side also governs dropzone hit testing.
      */
-    getDraggableRect?: () => DOMRect,
+    getDraggableRect: () => Box = () => draggableEl.getBoundingClientRect(),
+    inside?: HTMLElement,
   ) {
     if (!this._drags.has(draggableEl)) this.onDragStart(draggableEl)
     for (const zone of this._late) {
       this._late.delete(zone)
-      for (const el of this._drags) this._activate(zone, el)
+      for (const el of this._drags.keys()) this._activate(zone, el)
+    }
+    const drag = this._drags.get(draggableEl)
+    if (!drag) return
+    if (drag.map) {
+      const { x, y } = pointerPos
+      const { left, top } = drag.map({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 })
+      pointerPos = { x: left, y: top }
     }
 
-    // Measure the draggable's rect once for this frame — multiple zones in
-    // 'center' or ratio mode would otherwise each call getBoundingClientRect
-    // on the same element.
-    let dragRect: DOMRect | undefined
-    let needsDragRect = false
+    // Measured at most once a frame, and only if a zone goes by it.
+    let rect: Box | undefined
+    let best: Dropzone | null = null
+    let bestScore = 0
     for (const zone of this._zones) {
-      if (!zone._active.has(draggableEl)) continue
-      const mode = zone._options.overlap ?? 'pointer'
-      if (mode !== 'pointer') {
-        needsDragRect = true
-        break
+      if (!zone._active.has(draggableEl) || !zone.enabled || (inside && zone.element.contains(inside))) continue
+      let score = 0
+      safely(() => {
+        if ((zone._options.overlap ?? 'pointer') !== 'pointer' && !rect) {
+          rect = getDraggableRect()
+          rect = drag.map?.(rect) ?? rect
+        }
+        score = zone.checkOverlap(draggableEl, pointerPos, rect)
+      })
+      if (!score) drag.refused.delete(zone)
+      else if (!drag.refused.has(zone) && (!best || zone._beats(best, score, bestScore))) {
+        best = zone
+        bestScore = score
       }
     }
-    if (needsDragRect) {
-      dragRect = getDraggableRect ? getDraggableRect() : draggableEl.getBoundingClientRect()
-    }
 
-    for (const zone of this._zones) {
-      if (!zone._active.has(draggableEl)) continue
-
-      safely(() => {
-        const overlap = zone.enabled ? zone.checkOverlap(draggableEl, pointerPos, dragRect) : 0
-        if (!overlap) {
-          zone.leave(draggableEl, dragEvent)
-          return
-        }
-        zone.enter(draggableEl, overlap, dragEvent)
-        zone.over(draggableEl, overlap, dragEvent)
-      })
+    const last = drag.zone
+    drag.score = bestScore
+    // Any of these may end the drag.
+    const goesOn = () => this._drags.get(draggableEl) === drag
+    if (best !== last) {
+      if (last) safely(() => last.leave(draggableEl, dragEvent))
+      if (!goesOn()) return
+      drag.zone = best
+      if (best) safely(() => best.enter(draggableEl, bestScore, dragEvent))
+      if (!goesOn()) return
+      notify('onOver', drag.zone?.element ?? null, draggableEl)
+      const said = drag.zone ?? last
+      if (said && drag.aria !== false && said._options.aria !== false) {
+        const { zoneEntered, zoneLeft } = getMessages()
+        announce((drag.zone ? zoneEntered : zoneLeft)(zoneName(said.element)), draggableEl)
+      }
     }
+    if (best && drag.zone === best) safely(() => best.over(draggableEl, bestScore, dragEvent))
   }
 
   /** End a drag that was cancelled: zones are left and deactivated, nothing is dropped. */
@@ -339,29 +476,44 @@ class DropzoneManagerSingleton {
     this._finish(draggableEl)
   }
 
-  onDragEnd(draggableEl: HTMLElement, pointerPos: Point, dragEvent?: DragEvent, getDraggableRect?: () => DOMRect) {
+  /** Returns the zone that took the drop, if one did. */
+  onDragEnd(
+    draggableEl: HTMLElement,
+    pointerPos: Point,
+    dragEvent?: DragEvent,
+    getDraggableRect?: () => Box,
+    inside?: HTMLElement,
+  ): HTMLElement | null {
     // The layout may have changed since the last move.
     this._refreshRects()
-    this.onDragMove(draggableEl, pointerPos, dragEvent, getDraggableRect)
-    this._finish(draggableEl, (zone) => {
-      const overlap = zone.checkOverlap(draggableEl, pointerPos, getDraggableRect?.())
-      zone.drop(draggableEl, overlap > 0 ? overlap : 1, dragEvent)
-    })
+    this.onDragMove(draggableEl, pointerPos, dragEvent, getDraggableRect, inside)
+    const drag = this._drags.get(draggableEl)
+    const zone = drag?.zone
+    if (!drag || !zone) {
+      this._finish(draggableEl)
+      return null
+    }
+    safely(() => zone.drop(draggableEl, drag.score, dragEvent))
+    const taken = !drag.refused.has(zone)
+    if (taken && drag.aria !== false && zone._options.aria !== false)
+      announce(getMessages().zoneDropped(zoneName(zone.element)), draggableEl)
+    this._finish(draggableEl)
+    return taken ? zone.element : null
   }
 
-  _finish(draggableEl: HTMLElement, drop?: (zone: Dropzone) => void) {
-    this._drags.delete(draggableEl)
+  _finish(draggableEl: HTMLElement) {
+    const drag = this._drags.get(draggableEl)
+    // Still there for the last events, which show its data.
     for (const zone of this._zones) {
-      if (!zone._active.has(draggableEl)) continue
-
-      safely(() => zone._over.has(draggableEl) && drop?.(zone))
-      safely(() => zone.deactivate(draggableEl))
+      if (zone._active.has(draggableEl)) safely(() => zone.deactivate(draggableEl))
       if (!zone.isActive) zone.clearRect()
     }
+    this._drags.delete(draggableEl)
+    if (drag?.zone) notify('onOver', null, draggableEl)
     if (this._drags.size) return
     this._late.clear()
-    this._listening?.abort()
-    this._listening = undefined
+    for (const l of this._listening) l.abort()
+    this._listening = []
   }
 
   getActiveZones(): Dropzone[] {

@@ -1,25 +1,44 @@
 import type { Modifier, ModifierContext } from '../types'
+import { regionOf, toPositionBounds } from './bounds'
+import type { PartialBounds, Region } from './bounds'
 
 export interface RestrictEdgesOptions {
   /** Restriction bounds for each edge — edges can't go beyond these values */
-  outer?: { left?: number; top?: number; right?: number; bottom?: number }
+  outer?: Region
   /** Edges must stay within these values (can't pass toward center) */
-  inner?: { left?: number; top?: number; right?: number; bottom?: number }
+  inner?: Region
 }
 
 export class RestrictEdgesModifier implements Modifier {
   public name = 'restrictEdges'
   private options: RestrictEdgesOptions
+  private outer: PartialBounds | undefined
+  private inner: PartialBounds | undefined
 
   constructor(options: RestrictEdgesOptions) {
     this.options = options
   }
 
+  onStart(context: ModifierContext): void {
+    const resolve = (region: Region | undefined) => {
+      const found = region && regionOf(region, context.element)
+      if (!found) return undefined
+      const on = 'nodeType' in found ? found.getBoundingClientRect() : found
+      // Plain numbers are positions already.
+      if (!(on instanceof DOMRect)) return on
+      return toPositionBounds(on, context, { left: 0, top: 0, right: 0, bottom: 0 })
+    }
+    this.outer = resolve(this.options.outer)
+    this.inner = resolve(this.options.inner)
+  }
+
   modify(context: ModifierContext): void {
+    // Used on its own, without a start.
+    if (!this.outer && !this.inner) this.onStart(context)
     const pos = context.position
     const size = context.size
     const edges = context.edges
-    const { outer, inner } = this.options
+    const { outer, inner } = this
 
     if (edges && size) {
       // Calculate current edge positions from position + size

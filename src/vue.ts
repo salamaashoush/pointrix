@@ -10,6 +10,7 @@ import { onScopeDispose, shallowRef, toValue, watch } from 'vue'
 import type { App, MaybeRefOrGetter, ObjectDirective, ShallowRef } from 'vue'
 import * as binders from './creators'
 import type { Binding } from './binding'
+import { watchState } from './nano'
 
 type Create<T, O> = (el: HTMLElement, options: O) => Binding<T, O>
 
@@ -52,6 +53,25 @@ export const useDropzone = /* @__PURE__ */ createComposable(binders.dropzone)
 export const useSortable = /* @__PURE__ */ createComposable(binders.sortable)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createComposable(binders.interactable)
+
+/**
+ * The state of an instance, as a ref:
+ *
+ *   const { elRef, instance } = useDraggable(options)
+ *   const dragging = useInstanceState(instance, (d) => d.interacting)
+ */
+export function useInstanceState<T, R>(
+  instance: ShallowRef<T | null>,
+  read: (instance: T) => R,
+): Readonly<ShallowRef<R | undefined>> {
+  const state = shallowRef<R>()
+  const update = () => {
+    state.value = instance.value ? read(instance.value) : undefined
+  }
+  watch(instance, update, { immediate: true, flush: 'sync' })
+  onScopeDispose(watchState(update))
+  return state
+}
 
 function createDirective<T, O extends object>(create: Create<T, O>): ObjectDirective<HTMLElement, O | undefined> {
   const bindings = new WeakMap<HTMLElement, Binding<T, O>>()

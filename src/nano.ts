@@ -29,6 +29,9 @@ export interface InteractionEvent {
   input: 'pointer' | 'keyboard'
 }
 
+/** One value for every pointer, or one for each kind. A kind that is left out gets the default. */
+export type ByPointer<T> = T | { mouse?: T; touch?: T; pen?: T }
+
 export interface PointrixOptions {
   onStart?: (event: InteractionEvent) => void
   onMove?: (event: InteractionEvent) => void
@@ -37,15 +40,17 @@ export interface PointrixOptions {
   onTap?: (event: InteractionEvent) => void
   onDoubleTap?: (event: InteractionEvent) => void
   onHold?: (event: InteractionEvent) => void
-  threshold?: number // Movement threshold before starting interaction
+  /** Pixels of movement before the interaction starts (default 3). */
+  threshold?: ByPointer<number>
   preventScroll?: boolean
   /**
    * Hold delay in ms before the interaction starts. Moving further than
    * `threshold` before it elapses gives the gesture back to the browser, so a
-   * touch list can use `{ holdDelay: 200, touchAction: 'pan-y' }` and still scroll.
+   * touch list can use `{ holdDelay: { touch: 200 }, touchAction: 'pan-y' }` and still scroll.
    */
-  holdDelay?: number
+  holdDelay?: ByPointer<number>
   holdDuration?: number // Duration in ms before onHold fires (default 600)
+  holdRepeat?: number // Call onHold again every so many ms while the pointer stays (default 0, only once)
   doubleTapDelay?: number // Max ms between taps to register double-tap (default 300)
   mouseButtons?: number // Bitmask: 1=left, 2=right, 4=middle. 0=any. Default: the main button
   allowFrom?: string // CSS selector — only start if target matches
@@ -124,6 +129,34 @@ const EDITABLE = 'input, textarea, select, option, [contenteditable]:not([conten
 
 const VIRTUAL = -1
 
+const forPointer = (value: ByPointer<number> | undefined, e: PointerEvent): number | undefined =>
+  typeof value === 'object' ? value[e.pointerType as 'mouse'] : value
+
+export interface Monitor {
+  /** Any interaction on the page started: a drag, a resize, a gesture or a sort. */
+  onStart?: (event: InteractionEvent, instance: Pointrix) => void
+  onMove?: (event: InteractionEvent, instance: Pointrix) => void
+  onEnd?: (event: InteractionEvent, instance: Pointrix) => void
+  /** The drop zone under a dragged element changed. */
+  onOver?: (zone: HTMLElement | null, draggable: HTMLElement) => void
+}
+const monitors = new Set<Monitor>()
+
+/** Watch every interaction on the page. Returns what stops it. */
+export function monitor(handlers: Monitor): () => void {
+  const own = { ...handlers }
+  monitors.add(own)
+  return () => void monitors.delete(own)
+}
+
+/** Hear of everything that can change `interacting`, `isOver` or `isActive` of an instance. */
+export const watchState = (changed: () => void): (() => void) =>
+  monitor({ onStart: changed, onEnd: changed, onOver: changed })
+
+export function notify<K extends keyof Monitor>(name: K, ...args: Parameters<NonNullable<Monitor[K]>>): void {
+  for (const m of monitors) safely(() => (m[name] as ((...a: unknown[]) => void) | undefined)?.(...args))
+}
+
 /** What is known about an element: its instances, and which one has the pointer. */
 interface Registration {
   instances: Pointrix[]
@@ -168,6 +201,16 @@ export class Pointrix {
   _listening: AbortController | undefined
   _signal: AbortController | undefined
   _event = {} as InteractionEvent
+  /** What the press that is being followed asks for. */
+  _hold: number | undefined
+  _slack = 3
+  _down: PointerEvent | undefined
+  /** The last real event, so callbacks see its modifier keys and pointer type. */
+  _latest: PointerEvent | undefined
+  /** Only modifiers are run again, which is no news for a screen reader. */
+  _quiet = false
+  /** Callbacks of this instance are running, and what they belong to is not over. */
+  _busy = false
 
   constructor(element: HTMLElement, options: PointrixOptions = {}, styled = true) {
     this._element = element
@@ -293,6 +336,10 @@ export class Pointrix {
   _wants(_e: PointerEvent): boolean {
     return true
   }
+  /** Whether movement in this direction may start the interaction. */
+  _heads(_dx: number, _dy: number): boolean {
+    return true
+  }
 
   _accepts(e: PointerEvent): boolean {
     const { mouseButtons, ignoreFrom, allowFrom } = this._options
@@ -334,6 +381,11 @@ export class Pointrix {
           stop(e)
           this.cancel(true)
         },
+        // A long press would open it over the drag, and so does the button on a Mac when that is what drags.
+        contextmenu: (e) => {
+          const { mouseButtons = 1 } = this._options
+          if (!this._virtual && (this._active || mouseButtons & 2)) stop(e)
+        },
       },
       { capture: true, passive: false },
     )
@@ -345,6 +397,9 @@ export class Pointrix {
     if (this._destroyed) return false
     if (this._pointers.length >= this._maxPointers) return false
     const { preventScroll, onHold, holdDuration = 600, holdDelay, threshold } = this._options
+    this._hold = forPointer(holdDelay, e)
+    this._slack = forPointer(threshold, e) ?? 3
+    this._down = this._latest = e
     if (preventScroll !== false) e.preventDefault()
 
     const { x, y } = this.getOrigin()
@@ -354,13 +409,16 @@ export class Pointrix {
 
     this._clearTimers()
     if (onHold) {
-      this._holdEventTimer = setTimeout(
-        () => this._active || this._options.onHold?.(this._createEvent(e)),
-        holdDuration,
-      )
+      const held = () => {
+        if (this._active) return
+        const { holdRepeat } = this._options
+        if (holdRepeat) this._holdEventTimer = setTimeout(held, holdRepeat)
+        this._options.onHold?.(this._createEvent(e))
+      }
+      this._holdEventTimer = setTimeout(held, holdDuration)
     }
-    if (holdDelay) this._holdTimer = setTimeout(() => this._start(e), holdDelay)
-    else if (threshold === 0) this._start(e)
+    if (this._hold) this._holdTimer = setTimeout(() => this._start(e), this._hold)
+    else if (!this._slack) this._start(e)
     return true
   }
 
@@ -384,11 +442,16 @@ export class Pointrix {
     current.x = x
     current.y = y
     this._lastMove = performance.now()
+    this._latest = e
 
-    if (!this._active && Math.hypot(x - start.x, y - start.y) >= (this._options.threshold ?? 3)) {
-      if (this._options.holdDelay) {
-        // Moved before the hold completed: this was a scroll or a swipe.
+    if (!this._active && Math.hypot(x - start.x, y - start.y) >= this._slack) {
+      // Moved before the hold completed: this was a scroll or a swipe.
+      if (this._hold) {
         this._release()
+        return
+      }
+      if (!this._heads(x - start.x, y - start.y)) {
+        this._passOn()
         return
       }
       this._start(e)
@@ -422,7 +485,32 @@ export class Pointrix {
     if (doubled) onDoubleTap?.(event)
   }
 
+  /** Leave the pointer to the next interaction further out, such as the list a row sits in. */
+  _passOn(): void {
+    const down = this._down!
+    this._release()
+    claimed.delete(down)
+    for (let el = this._element.parentElement; el; el = el.parentElement) {
+      const entry = registry.get(el)
+      if (entry) Pointrix._route(entry, down)
+    }
+  }
+
   _start(e: PointerEvent): void {
+    this._within(() => this._begins(e))
+  }
+
+  _within(fn: () => void): void {
+    const was = this._busy
+    this._busy = true
+    try {
+      fn()
+    } finally {
+      this._busy = was
+    }
+  }
+
+  _begins(e: PointerEvent): void {
     if (this._active || this._pointers.length < this._minPointers) return
     // A gesture takes the place of the drag that runs on its element.
     const replaced = this._observer && registry.get(this._element)!.active?._active ? 1 : 0
@@ -456,6 +544,7 @@ export class Pointrix {
     if (!this._active) return
     this._told = true
     safely(() => this._options.onStart?.(event))
+    if (monitors.size) notify('onStart', event, this)
   }
 
   /**
@@ -470,15 +559,26 @@ export class Pointrix {
     if (this._pointers.some((p) => p.id === e.pointerId) || this._addPointer(e)) this._start(e)
   }
 
-  /** Drive the interaction with keys, from a point such as the element's centre. */
-  _startVirtual(x: number, y: number): void {
-    if (this._pointers.length || !this._enabled) return
+  /**
+   * Pick the element up without a pointer, at its centre. Together with
+   * `moveBy`, `release` and `cancel` this lets anything drive it: keys, a
+   * gamepad, voice. Returns false when it is disabled or busy, which includes
+   * its own callbacks.
+   */
+  grab(): boolean {
+    if (this._pointers.length || !this._enabled || this._destroyed || this._busy) return false
+    const { left, top, width, height } = this.getRect()
+    const { x, y } = this.getOrigin()
     this._virtual = true
-    this._track(VIRTUAL, x, y, performance.now())
+    this._latest = undefined
+    this._track(VIRTUAL, left + width / 2 - x, top + height / 2 - y, performance.now())
     this._start(noEvent())
+    if (!this._active) this._release()
+    return this._active
   }
 
-  _moveVirtual(dx: number, dy: number): void {
+  /** Move what `grab` picked up, in screen pixels. */
+  moveBy(dx: number, dy: number): void {
     if (!this._virtual) return
     const { current } = this._pointers[0]
     current.x += dx
@@ -486,8 +586,24 @@ export class Pointrix {
     this.update()
   }
 
-  _endVirtual(): void {
+  /** Let go of what `grab` picked up, which drops it. */
+  release(): void {
     if (this._virtual) this._finish(noEvent(), false, false)
+  }
+
+  /** Run the modifiers again where the element is now, for example after the window was resized. */
+  reflow(): void {
+    if (this._active) {
+      this._invalidate()
+      return
+    }
+    this._quiet = true
+    if (this.grab()) {
+      this._forced = true
+      this.update()
+      this.release()
+    }
+    this._quiet = false
   }
 
   _schedule(): void {
@@ -507,6 +623,10 @@ export class Pointrix {
   }
 
   _finish(e: PointerEvent, cancelled: boolean, revert: boolean): void {
+    this._within(() => this._ends(e, cancelled, revert))
+  }
+
+  _ends(e: PointerEvent, cancelled: boolean, revert: boolean): void {
     if (this._active && !cancelled) {
       this._flush()
       // Holding still before letting go is not a throw.
@@ -529,7 +649,9 @@ export class Pointrix {
     this._release()
 
     safely(() => this._onEnd(event, revert))
-    if (!this._told || this._destroyed) return
+    if (!this._told) return
+    if (monitors.size) notify('onEnd', event, this)
+    if (this._destroyed) return
     if (cancelled) safely(() => this._options.onCancel?.(event))
     this._options.onEnd?.(event)
   }
@@ -556,6 +678,8 @@ export class Pointrix {
         click: (e) => {
           if (e.composedPath().includes(this._element)) stop(e)
         },
+        // Where the right button drags, its menu opens on release.
+        contextmenu: (e) => stop(e),
         pointerup: soon,
         pointercancel: soon,
         pointerdown: () => click.abort(),
@@ -572,6 +696,17 @@ export class Pointrix {
 
   update(): void {
     if (!this._active) return
+    // As `_within`, without making a function every frame.
+    const was = this._busy
+    this._busy = true
+    try {
+      this._moves()
+    } finally {
+      this._busy = was
+    }
+  }
+
+  _moves(): void {
     const now = performance.now()
     const dt = this._lastUpdate ? now - this._lastUpdate : 16
     this._lastUpdate = now
@@ -596,9 +731,10 @@ export class Pointrix {
     }
 
     if (changed) {
-      const event = this._createEvent(noEvent())
+      const event = this._createEvent(this._latest ?? noEvent())
       this._onMove(event)
       if (this._active) this._options.onMove?.(event)
+      if (monitors.size && this._active) notify('onMove', event, this)
     }
   }
 
@@ -616,7 +752,13 @@ export class Pointrix {
 
   destroy(): void {
     this._destroyed = true
+    const cutShort = this._active && this._told
     this._release()
+    if (cutShort && monitors.size) {
+      const event = this._createEvent(noEvent())
+      event.cancelled = true
+      notify('onEnd', event, this)
+    }
     this._signal?.abort()
     const entry = registry.get(this._element)
     const index = entry?.instances.indexOf(this) ?? -1

@@ -48,6 +48,7 @@ export default defineConfig({
     'pointrix-gesture': 'src/gesture.ts',
     'pointrix-dropzone': 'src/dropzone.ts',
     'pointrix-sortable': 'src/sortable.ts',
+    'pointrix-overlay': 'src/overlay.ts',
     'pointrix-modifiers': 'src/modifiers/index.ts',
     'pointrix-react': 'src/react.ts',
     'pointrix-vue': 'src/vue.ts',

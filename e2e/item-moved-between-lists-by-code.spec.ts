@@ -20,5 +20,5 @@ test('item moved by code to an older list keeps its touch-action', async ({ page
     const c = document.getElementById('C')!
     return [c.style.touchAction, c.style.cursor, c.getAttribute('aria-posinset')]
   })
-  expect(r).toEqual(['none', 'grab', '3'])
+  expect(r).toEqual(['manipulation', 'grab', '3'])
 })

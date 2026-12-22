@@ -155,7 +155,18 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
     fire(document, type, id, p.x, p.y)
   }
   const api = (t: Tracked) => {
-    const what = pick(['cancel', 'cancel', 'revert', 'disable', 'enable', 'options', 'destroy'])
+    const what = pick([
+      'cancel',
+      'cancel',
+      'revert',
+      'disable',
+      'enable',
+      'options',
+      'destroy',
+      'grab',
+      'release',
+      'reflow',
+    ])
     say(`${t.name}.${what}()`)
     if (what === 'destroy' && !chance(0.4)) return
     guard(() => {
@@ -163,6 +174,10 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
       else if (what === 'revert') t.i.cancel(true)
       else if (what === 'disable') t.i.enabled = false
       else if (what === 'enable') t.i.enabled = true
+      else if (what === 'grab') {
+        if (t.i.grab()) t.i.moveBy(30, 40)
+      } else if (what === 'release') t.i.release()
+      else if (what === 'reflow') t.i.reflow()
       else if (what === 'options') t.i.updateOptions({ threshold: pick([0, 3]), holdDelay: pick([0, 0, 50]) })
       else {
         t.ending = t.open.has('drag') && !t.i.interacting
@@ -235,6 +250,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
       onHold: chance(0.5) ? on('hold', 'hold') : undefined,
     }
     const modifiers = chance(0.4) ? [pointrix.autoScroll()] : undefined
+    const preview = () => (chance(0.3) ? pointrix.overlay({ drop: null }) : undefined)
     t.i =
       kind === 'pointrix'
         ? new pointrix.Pointrix(el, o)
@@ -243,6 +259,12 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
               ...o,
               modifiers,
               droppable: chance(0.7),
+              group: chance(0.4) ? 'g' : undefined,
+              overlay: preview(),
+              render: chance(0.1) ? () => {} : undefined,
+              startAxis: chance(0.1) ? pick(['x', 'y']) : undefined,
+              data: 1,
+              dragClass: 'held',
               momentum: chance(0.4),
               onDragStart: on('drag', 'start'),
               onDragMove: on('drag', 'move'),
@@ -253,6 +275,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
             ? pointrix.resizable(el, {
                 ...o,
                 handleSize: 60,
+                momentum: chance(0.3),
                 modifiers,
                 onResizeStart: on('resize', 'start'),
                 onResizeMove: on('resize', 'move'),
@@ -271,6 +294,10 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
                   threshold: o.threshold,
                   holdDelay: o.holdDelay,
                   group: 'g',
+                  droppable: chance(0.5),
+                  overlay: preview(),
+                  swap: chance(0.2),
+                  onSortStart: on('sort', 'begin'),
                   onSort: on('sort', 'sort'),
                   onSortEnd: on('sort', 'done'),
                   onSortCancel: on('sort', 'undone'),
@@ -291,6 +318,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
   const zoneCallback = (name: string) => (e: any) => {
     say(`zone ${name}`)
     if (name === 'drop' && e.dragEvent?.cancelled) fail('a cancelled drag dropped')
+    if (chance(0.1)) e.reject()
     reenter()
   }
   for (const overlap of ['pointer', 0.2] as const) {
@@ -326,6 +354,9 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
     }
     if (pointrix.DropzoneManager.getActiveZones().length) fail('a zone is active at rest')
     if (window.timers.size) fail('timer or frame at rest')
+    if (document.querySelector('.pointrix-overlay')) fail('a copy is left at rest')
+    if (document.querySelector('.sortable-placeholder')) fail('a placeholder is left at rest')
+    if (document.querySelector('.held')) fail('dragClass is left at rest')
     quiet = false
   }
 

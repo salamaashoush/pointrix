@@ -12,6 +12,12 @@ export interface AriaMessages {
   dragPickedUp: string
   dragDropped: string
   dragCancelled: string
+  /** A draggable came over a drop zone, left it, or was dropped on it. */
+  zoneEntered: (zone: string) => string
+  zoneLeft: (zone: string) => string
+  zoneDropped: (zone: string) => string
+  /** Stands in for the name of a drop zone without a label. */
+  zone: string
   /** What the elements are called instead of their role. */
   draggable: string
   sortable: string
@@ -28,6 +34,10 @@ const defaultMessages: AriaMessages = {
   dragPickedUp: 'Picked up',
   dragDropped: 'Dropped',
   dragCancelled: 'Cancelled',
+  zoneEntered: (zone) => `Over ${zone}`,
+  zoneLeft: (zone) => `Left ${zone}`,
+  zoneDropped: (zone) => `Dropped on ${zone}`,
+  zone: 'drop zone',
   draggable: 'draggable',
   sortable: 'sortable',
   item: (pos) => `Item ${pos}`,
@@ -123,6 +133,22 @@ function describe(el: HTMLElement, role: string, kind: 'draggable' | 'sortable',
   added.set(el, [...(added.get(el) ?? []), ...Object.keys(attrs)])
   if (keys) attrs['aria-describedby'] = `${described(el).join(' ')} ${ensureInstructions()}`.trim()
   set(el, attrs)
+}
+
+/** A copy without what must be unique, and without what we added for the original. */
+export function copyOf(el: HTMLElement): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement
+  for (const name of [...(added.get(el) ?? []), 'id', 'aria-describedby', 'aria-grabbed']) copy.removeAttribute(name)
+  for (const inner of copy.querySelectorAll('[id]')) inner.removeAttribute('id')
+  copy.style.transform = copy.style.cursor = copy.style.willChange = ''
+  return copy
+}
+
+/** What a drop zone is called. */
+export function zoneName(el: HTMLElement): string {
+  const by = el.getAttribute('aria-labelledby')
+  const text = by && el.ownerDocument.getElementById(by)?.textContent?.trim()
+  return el.getAttribute('aria-label') || text || messages.zone
 }
 
 export function setDraggableAttrs(el: HTMLElement, keys = true): void {

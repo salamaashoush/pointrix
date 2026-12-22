@@ -255,5 +255,5 @@ test('an item the app moves to an older list keeps its position for assistive te
     await Promise.resolve()
     return [x.ariaPosInSet, x.ariaSetSize, x.style.touchAction]
   })
-  expect(attrs).toEqual(['3', '3', 'none'])
+  expect(attrs).toEqual(['3', '3', 'manipulation'])
 })
