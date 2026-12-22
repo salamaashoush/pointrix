@@ -21,17 +21,20 @@ bun run typecheck && bun run lint && bun run format:check
 
 - `src/nano.ts`: `Pointrix`, the pointer engine. Tracks pointers, decides which instance on an element gets them, batches moves into frames, and owns the lifecycle: start, move, end, cancel.
 - `src/space.ts`: maps screen pixels to the local pixels of a transform, and follows scrolling.
-- `src/drag.ts`, `resize.ts`, `gesture.ts`: subclasses that override `handleStart`, `handleMove` and `handleEnd`.
+- `src/drag.ts`, `resize.ts`, `gesture.ts`: subclasses that override `_onStart`, `_onMove`, `_onEnd` and `_wants`.
 - `src/dropzone.ts`: zones and their manager. `drops.ts` connects it to `drag.ts` only once a zone exists.
-- `src/sortable.ts`: lists and grids. Creates an item's `Draggable` on its first pointer down.
+- `src/sortable.ts`: lists and grids. One `Pointrix` on the container serves every item, and everything about a running sort lives in `_sort`.
 - `src/modifiers/`: position and size transforms that mutate a shared context.
 - `src/binding.ts`: what all framework bindings share. `creators.ts` binds each class, `signals.ts` serves barq and Solid.
 
 ## Invariants
 
-- A cancelled interaction never drops and never reorders. `finish()` in `nano.ts` is the only way out of an active interaction.
+- A cancelled interaction never drops and never reorders. `_finish()` in `nano.ts` is the only way out of an active interaction.
 - Moves that arrived since the last frame are flushed before the end event.
 - Hot paths allocate nothing per frame: events and contexts are one object per instance, mutated.
+- Callbacks may throw, cancel, destroy or remove elements at any moment. Run them through `safely()` when work follows, and check `_active` or `_destroyed` after. `e2e/lifecycle-fuzz.spec.ts` tries this at random.
+- Never move an element to measure it: that scrolls or widens the page. `Space` reads the matrices from styles.
+- Internal members start with `_`. The build shortens those names and removes them from the declarations. `#private` breaks instances kept in Vue's `ref()`.
 - Entries must stay in one tsdown build, or each gets its own copy of the shared registries.
 - Tests in jsdom have no layout. Anything about geometry, scrolling, focus or touch needs a test in `e2e/`.
 - Quote performance only from `bench:browser`. Timing the event handler alone hides the work deferred to a frame.

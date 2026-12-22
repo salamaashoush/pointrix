@@ -16,6 +16,16 @@
 - `updateOptions({ onStart })` no longer switches dragging off.
 - Holding still before release no longer throws the element.
 - `Sortable.enabled = false` disables the sortable.
+- Dragging and resizing hold up under CSS transitions, `zoom`, scroll snapping, mirrored and turned parents, the top layer, right-to-left and centred layouts, and picking up no longer scrolls the page.
+- A callback that throws, cancels or destroys no longer leaves an interaction or a drop zone stuck.
+- A mouse release the page never saw, as after `alert()`, cancels the drag instead of leaving it stuck to the pointer.
+- `autoScroll` works with smooth scrolling and scroll snapping, stops at the end of the content, and ends with the drag.
+- `Sortable`: items added, removed or hidden during a sort, items in wrappers, nested lists of one group, and inline transforms of the page are handled.
+- `Dropzone`: several drags at once, and zones that appear, move or are disabled during a drag.
+- `destroy()` takes away only the ARIA attributes that were added. Announcements are heard inside modal dialogs.
+- Text fields in web components can be used inside a draggable, and holding Space down no longer picks up and drops repeatedly.
+- Options mutated in place by Svelte and Vue reach the instance.
+- Class options may name several classes.
 - React and Vue: callbacks added after the first render fire, and `useInteractable` adds and removes parts.
 
 ### Added
@@ -25,7 +35,16 @@
 - Bindings for barq, Solid and Svelte, and `v-dropzone` and `v-interactable` for Vue.
 - `onDragSettle`, `x`, `y`, `cancelled` and `input` on events, `preventClick`, `signal`, `trackpad` pinch, `Interactable.update()`.
 
+### Faster
+
+- Dragging over another list measures a few of its items instead of all of them, and moving inside a long list touches only the items that shift.
+- Announcements no longer make the browser match the page's `:has()` rules again.
+
 ### Changed
+
+- `onSort` reports `items` and `order` as they are after the move, as `onSortEnd` does. They used to be the ones from before it.
+- `inertia` gets the velocity in the pixels of the element's parent, and none along a locked axis.
+- The type declarations no longer list internal members.
 
 - `holdDelay` requires a hold. Moving early used to start the drag at once.
 - Only the main mouse button starts an interaction. Pass `mouseButtons: 0` for any.
