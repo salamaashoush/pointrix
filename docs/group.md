@@ -86,6 +86,24 @@ function groupUp() {
 
 `units` is what is chosen, with a group in place of its items. `scope` is the group that was gone into, or null.
 
+### Turned groups
+
+Several things that are only chosen together have no angle, so once they are let go of, the frame lies level around them again. A group can have one. Keep it with your data, and the frame stays close around the group, and resizes it along its own sides:
+
+```ts
+group('.frame', {
+  selection,
+  rotate: { handle: '.knob' },
+  angle: (id) => groups[id].angle,
+  onGroupEnd(e) {
+    saveItems(e.items)
+    for (const { group, angle } of e.groups) groups[group].angle = angle
+  },
+})
+```
+
+`e.groups` also has the groups inside, which turn along. `frame.setAngle(45)` on what `group` returns turns all of it, as a field for the angle would.
+
 ## Options
 
 | Option         | Type                          | Default               | Description                                                                                                               |
@@ -96,6 +114,7 @@ function groupUp() {
 | `drag`         | `boolean \| DragOptions`      | `true`                | With [the options of a draggable](draggable.md)                                                                           |
 | `resize`       | `boolean \| ResizeOptions`    | `true`                | With [the options of a resizable](resizable.md), such as `aspectRatio` and `fromPivot`                                    |
 | `rotate`       | `RotateOptions`               |                       | With [the options of a rotatable](rotatable.md). Needs a `handle`.                                                        |
+| `angle`        | `(group) => number`           |                       | How a group lies, see [turned groups](#turned-groups)                                                                     |
 | `keepSize`     | `(item) => boolean`           |                       | Those that keep their size when the frame is resized, and only go along, such as text                                     |
 | `minItem`      | `number`                      | `1`                   | No item gets smaller than this                                                                                            |
 | `render`       | `(item) => void`              |                       | Show an item yourself, from `x`, `y`, `width`, `height` and `angle`                                                       |

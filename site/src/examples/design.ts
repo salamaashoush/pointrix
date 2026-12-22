@@ -14,6 +14,7 @@ import {
   viewport,
   when,
 } from 'pointrix'
+import type { GroupEvent } from 'pointrix'
 import { drawGuides } from './lines'
 
 interface Shape {
@@ -50,6 +51,8 @@ let live: Live[] = []
 let ids = 1
 /** Which group each group is in, or null. */
 let groups: Record<number, number | null> = {}
+/** How each group lies, in degrees. */
+let tilts: Record<number, number> = {}
 let gridOn = false
 
 const view = viewport(stage, {
@@ -146,7 +149,7 @@ function remove(item: Live): void {
 // History: the whole drawing after every change, as text.
 let past: string[] = []
 let future: string[] = []
-const state = () => JSON.stringify({ shapes: live.map((l) => l.shape), groups })
+const state = () => JSON.stringify({ shapes: live.map((l) => l.shape), groups, tilts })
 
 function save(): void {
   const now = state()
@@ -159,8 +162,10 @@ function save(): void {
 }
 
 function restore(text: string): void {
-  const { shapes, groups: tree }: { shapes: Shape[]; groups: typeof groups } = JSON.parse(text)
-  groups = tree
+  const saved: { shapes: Shape[]; groups: typeof groups; tilts: typeof tilts } = JSON.parse(text)
+  const { shapes } = saved
+  groups = saved.groups
+  tilts = saved.tilts
   for (const l of live.filter((it) => !shapes.some((s) => s.id === it.shape.id))) remove(l)
   live = shapes.map((shape) => {
     const known = live.find((l) => l.shape.id === shape.id)
@@ -219,6 +224,17 @@ function setPivot(to: Shape['pivot']): void {
   else shared = to
 }
 
+function take({ items, groups: turned }: GroupEvent): void {
+  for (const { item, x, y, width, height, angle } of items)
+    Object.assign(shapeOf(item)!, { x, y, width, height, angle })
+  for (const { group: id, angle } of turned) tilts[id as number] = angle
+}
+/** The group that is chosen, if it is one and nothing else. */
+const oneGroup = () => {
+  const [unit, more] = selection.units
+  return more === undefined && typeof unit === 'number' ? unit : undefined
+}
+
 const around = group(frame, {
   selection,
   drag: {
@@ -235,6 +251,7 @@ const around = group(frame, {
     invert: 'reposition',
     modifiers: snapping(),
   },
+  angle: (id) => tilts[id as number],
   // Text only goes along, among others.
   keepSize: (el) => selection.selected.length > 1 && shapeOf(el)?.kind === 'text',
   rotate: {
@@ -246,14 +263,12 @@ const around = group(frame, {
       save()
     },
   },
-  onGroupMove({ items }) {
-    for (const { item, x, y, width, height, angle } of items)
-      Object.assign(shapeOf(item)!, { x, y, width, height, angle })
+  onGroupMove(e) {
+    take(e)
     showFields()
   },
-  onGroupEnd({ items }) {
-    for (const { item, x, y, width, height, angle } of items)
-      Object.assign(shapeOf(item)!, { x, y, width, height, angle })
+  onGroupEnd(e) {
+    take(e)
     // The frame is still being let go of.
     queueMicrotask(save)
   },
@@ -329,6 +344,7 @@ function ungroup(): void {
     for (const l of live) if (l.shape.group === id) l.shape.group = up
     for (const inner of Object.keys(groups).map(Number)) if (groups[inner] === id) groups[inner] = up
     delete groups[id]
+    delete tilts[id]
   }
   selection.refresh()
   save()
@@ -370,7 +386,9 @@ function showFields(): void {
   const { shape } = all[0]
   for (const name of NUMBERS) {
     const input = fields.elements.namedItem(name) as HTMLInputElement
-    if (document.activeElement !== input) input.value = String(Math.round(shape[name]))
+    const whole = name === 'angle' ? oneGroup() : undefined
+    const value = whole === undefined ? shape[name] : (tilts[whole] ?? 0)
+    if (document.activeElement !== input) input.value = String(Math.round(value))
   }
   $('#lock').ariaPressed = String(!!shape.locked)
   $('#pivot').ariaPressed = String(!!pivotNow())
@@ -392,6 +410,10 @@ $('#pivot').addEventListener('click', () => {
 fields.addEventListener('submit', (e) => e.preventDefault())
 fields.addEventListener('change', (e) => {
   const { name, value } = e.target as HTMLInputElement
+  if (name === 'angle' && oneGroup() !== undefined) {
+    if (Number.isFinite(Number(value))) around.setAngle(Number(value))
+    return
+  }
   for (const l of chosen()) {
     const { shape } = l
     const n = Number(value)
@@ -447,6 +469,7 @@ function duplicate(): void {
     if (!twins.has(id)) {
       twins.set(id, ids++)
       groups[twins.get(id)!] = twin(groups[id])
+      tilts[twins.get(id)!] = tilts[id] ?? 0
     }
     return twins.get(id)!
   }
