@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blocks in WebGL · pointrix</title>
+    <meta name="description" content="Blocks on a board drawn with WebGL 2, dragged along the floor with momentum." />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/webgl/" />
+    <meta property="og:title" content="Blocks in WebGL · pointrix" />
+    <meta
+      property="og:description"
+      content="Blocks on a board drawn with WebGL 2, dragged along the floor with momentum."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/webgl.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app webgl">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Blocks in WebGL</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/webgl.ts">Source</a>
+      </nav>
+    </header>
+    <main class="full">
+      <canvas aria-label="Blocks"></canvas>
+      <p class="tips">
+        Drag or throw a block. It slides along the floor and drops into a square. pointrix knows only points on the
+        board, and the page draws them. <a href="/docs/canvas/">How it works</a>
+      </p>
+      <p class="sorry">This needs WebGL 2, which is not available here.</p>
+      <button type="button" class="button float" id="fit">Centre</button>
+    </main>
+    <script type="module" src="/src/examples/webgl.ts"></script>
+  </body>
+</html>

@@ -73,7 +73,7 @@ test('a draggable is copied into a list, at the place it is over', async ({ page
     const el = box(400, 0, 'width:80px;height:40px')
     el.id = 'tool'
     el.textContent = 'new'
-    pointrix.draggable(el, { group: 'g', data: 7 })
+    pointrix.draggable(el, { into: pointrix.lists('g'), data: 7 })
   })
   await press(page, 440, 20, [100, 70])
   await expect(page.locator('ul .sortable-placeholder')).toHaveCount(1)
@@ -94,7 +94,7 @@ test('a list can refuse, and Escape leaves nothing behind', async ({ page }) => 
       accept: (_: any, from: any, data: any) => !from && data === 'ok',
     })
     pointrix.sortable(list('CD', 'width:200px;margin-top:100px'), { group: 'g' })
-    pointrix.draggable(box(400, 0), { group: 'g', data: 'no' })
+    pointrix.draggable(box(400, 0), { into: pointrix.lists('g'), data: 'no' })
   })
   await press(page, 450, 50, [100, 30])
   await expect(page.locator('.sortable-placeholder')).toHaveCount(0)
@@ -180,4 +180,21 @@ test('modifiers hold an item, the start is told, and other keys work', async ({ 
   for (const key of ['x', 'j', 'q', 'x', 'j', 'x']) await page.keyboard.press(key)
   expect(await order(page)).toBe('C,B,A')
   expect(await log(page)).toEqual(['A03', 'B03', 'B03'])
+})
+
+test('code can drag an item by pixels, over another list too', async ({ page }) => {
+  const got = await page.evaluate(() => {
+    const [a, b] = [
+      list('ABC', 'position:absolute;width:100px'),
+      list('XY', 'position:absolute;left:200px;width:100px'),
+    ]
+    const s = pointrix.sortable(a, { group: 'g' })
+    pointrix.sortable(b, { group: 'g' })
+    const nothing = s.grab()
+    const started = s.grab(document.getElementById('A'))
+    s.moveBy(200, 30)
+    s.release()
+    return [nothing, started, [a, b].map((l) => Array.from(l.children, (c) => c.id).join(''))]
+  })
+  expect(got).toEqual([false, true, ['BC', 'XAY']])
 })

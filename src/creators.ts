@@ -12,6 +12,14 @@ import { Dropzone } from './dropzone'
 import type { DropzoneOptions } from './dropzone'
 import { Sortable } from './sortable'
 import type { SortableOptions } from './sortable'
+import { Rotatable } from './rotate'
+import type { RotateOptions } from './rotate'
+import { Selectable } from './select'
+import type { SelectOptions } from './select'
+import { Viewport } from './viewport'
+import type { ViewportOptions } from './viewport'
+import { CanvasDrag } from './canvas'
+import type { CanvasDragOptions } from './canvas'
 import { bind, bindInteractable } from './binding'
 import type { Binding, InteractableInstance, InteractableOptions } from './binding'
 
@@ -39,6 +47,24 @@ export function dropzone(el: HTMLElement, options: DropzoneOptions): Binding<Dro
 
 export function sortable(el: HTMLElement, options: SortableOptions): Binding<Sortable, SortableOptions> {
   return bind((e, o: SortableOptions) => new Sortable(e, o), el, options)
+}
+
+export function rotatable(el: HTMLElement, options: RotateOptions): Binding<Rotatable, RotateOptions> {
+  return bind((e, o: RotateOptions) => new Rotatable(e, o), el, options)
+}
+
+export function selectable(el: HTMLElement, options: SelectOptions): Binding<Selectable, SelectOptions> {
+  return bind((e, o: SelectOptions) => new Selectable(e, o), el, options)
+}
+
+export function viewport(el: HTMLElement, options: ViewportOptions): Binding<Viewport, ViewportOptions> {
+  return bind((e, o: ViewportOptions) => new Viewport(e, o), el, options)
+}
+
+// Bindings cannot keep a type parameter, so what is dragged is known by its position alone.
+type Drawn = CanvasDragOptions<any>
+export function canvasDrag(el: HTMLElement, options: Drawn): Binding<CanvasDrag, Drawn> {
+  return bind((e, o: Drawn) => new CanvasDrag(e, o), el, options)
 }
 
 export function interactable(

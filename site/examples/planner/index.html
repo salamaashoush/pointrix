@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Week planner · pointrix</title>
+    <meta
+      name="description"
+      content="Events that move between days, stretch by the quarter hour, and are drawn with a drag."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/planner/" />
+    <meta property="og:title" content="Week planner · pointrix" />
+    <meta
+      property="og:description"
+      content="Events that move between days, stretch by the quarter hour, and are drawn with a drag."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/planner.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app planner">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Week planner</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/planner.ts">Source</a>
+      </nav>
+    </header>
+    <main class="plan">
+      <p class="intro">Drag an event to another time or day, pull its edges, or draw a new one on an empty place.</p>
+      <div class="days" aria-hidden="true"><span></span><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b></div>
+      <div class="grid">
+        <ol class="hours" aria-hidden="true">
+          <li>8:00</li>
+          <li>9:00</li>
+          <li>10:00</li>
+          <li>11:00</li>
+          <li>12:00</li>
+          <li>13:00</li>
+          <li>14:00</li>
+          <li>15:00</li>
+          <li>16:00</li>
+          <li>17:00</li>
+          <li>18:00</li>
+        </ol>
+        <div id="week"></div>
+      </div>
+      <p id="said" role="status"></p>
+    </main>
+    <script type="module" src="/src/examples/planner.ts"></script>
+  </body>
+</html>

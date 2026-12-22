@@ -49,6 +49,8 @@ export interface ModifierContext {
   scale?: Point
   /** Call after scrolling, so the element follows in the same frame. */
   onScroll?: () => void
+  /** In `onEnd`: the element goes back to where it started. */
+  reverted?: boolean
 }
 
 export interface Modifier {

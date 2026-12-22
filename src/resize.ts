@@ -137,7 +137,7 @@ export class Resizable extends Pointrix {
       else if (typeof edge === 'object') found.add(edge)
     }
     this._handles = [...found]
-    for (const el of found) setHandleAttrs(el)
+    for (const el of found) setHandleAttrs(el, this._element)
   }
 
   _keyDown(e: KeyboardEvent): void {
@@ -413,6 +413,7 @@ export class Resizable extends Pointrix {
     const { modifiers, onResizeEnd, render } = this._resize
     const { _place: place, _size: size } = this
     const c = this._fillContext({ x: 0, y: 0 }, { x: 0, y: 0 }, null)
+    c.reverted = revert
     runModifiers(modifiers, 'onEnd', c)
     if (revert) {
       Object.assign(size, this._startSize)

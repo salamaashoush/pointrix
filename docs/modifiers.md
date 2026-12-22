@@ -72,6 +72,14 @@ Snap the element's width / height to a grid during resize.
 
 Snap individual edges to target positions during resize. Targets: `{left?, top?, right?, bottom?, range?}[]`.
 
+### `guides({ targets, along?, gaps?, range?, onChange? })`
+
+Align edges and centres with those of other elements, while dragging or resizing, and report the lines to draw. `gaps` also finds equal distances. See [alignment lines](selectable.md#alignment-lines).
+
+### `together(others)`
+
+Move others along, such as everything else that is selected. Put it last. See [moving together](selectable.md#move-them-together).
+
 ### `atEnd(modifier)`
 
 Let the element move freely and run a modifier only on release: `atEnd(snapGrid({ x: 20, y: 20 }))`.

@@ -39,7 +39,7 @@ function List() {
 }
 ```
 
-`usePointrix`, `useResizable`, `useGesturable`, `useDropzone` and `useInteractable` work the same way.
+`usePointrix`, `useResizable`, `useRotatable`, `useGesturable`, `useDropzone`, `useSelectable`, `useViewport`, `useCanvasDrag` and `useInteractable` work the same way.
 
 ## Vue
 

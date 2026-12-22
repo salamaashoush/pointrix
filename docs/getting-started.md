@@ -41,6 +41,10 @@ Every function takes an element or a selector, then options, and returns an inst
 | [`pointrix/sortable`](sortable.md)                                      | Reorder lists and grids, and move items between them |
 | [`pointrix/resize`](resizable.md)                                       | Resize from any side, at any angle                   |
 | [`pointrix/gesture`](gesturable.md)                                     | Pinch and turn with two fingers or a trackpad        |
+| [`pointrix/rotate`](rotatable.md)                                       | Turn an element by a handle                          |
+| [`pointrix/select`](selectable.md)                                      | Choose several things with a box                     |
+| [`pointrix/viewport`](viewport.md)                                      | Pan and zoom                                         |
+| [`pointrix/canvas`](canvas.md)                                          | Drag what is drawn on a canvas or with WebGL         |
 | [`pointrix/overlay`](overlay.md)                                        | Drag a copy that nothing clips                       |
 | [`pointrix/modifiers`](modifiers.md)                                    | Snap, restrict, scroll and more, each on its own     |
 | [`pointrix/react`, `/vue`, `/svelte`, `/solid`, `/barq`](frameworks.md) | The same, at home in your framework                  |

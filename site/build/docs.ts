@@ -12,10 +12,12 @@ const REPO = 'https://github.com/salamaashoush/pointrix'
 
 const SECTIONS: Array<[title: string, pages: string[]]> = [
   ['Start', ['getting-started', 'frameworks', 'upgrading']],
-  ['Interactions', ['draggable', 'dropzone', 'sortable', 'resizable', 'gesturable']],
+  ['Interactions', ['draggable', 'dropzone', 'sortable', 'resizable', 'rotatable', 'gesturable']],
+  ['Editors', ['selectable', 'viewport', 'canvas']],
   ['More', ['overlay', 'modifiers', 'instances', 'accessibility']],
   ['Background', ['performance', 'comparison']],
 ]
+export const EXAMPLES = ['design', 'form', 'canvas', 'webgl', 'planner']
 export const PAGES = SECTIONS.flatMap(([, pages]) => pages)
 
 const highlighter = await createHighlighter({
@@ -179,7 +181,7 @@ export function docs(): Plugin {
     },
     generateBundle() {
       const emit = (fileName: string, source: string) => this.emitFile({ type: 'asset', fileName, source })
-      const urls = ['', ...PAGES.map((p) => `docs/${p}/`)]
+      const urls = ['', 'examples/', ...EXAMPLES.map((e) => `examples/${e}/`), ...PAGES.map((p) => `docs/${p}/`)]
       emit(
         'sitemap.xml',
         `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls

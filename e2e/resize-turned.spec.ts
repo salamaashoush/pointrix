@@ -94,7 +94,7 @@ test('arrows on a handle resize, and it says the size', async ({ page }) => {
     })
   })
   const handle = page.getByRole('button', { name: 'r', exact: true })
-  await expect(handle).toHaveAttribute('aria-roledescription', 'resize handle')
+  await expect(handle).toHaveAttribute('aria-roledescription', 'handle')
   await handle.focus()
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowDown')

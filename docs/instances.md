@@ -5,7 +5,7 @@ description: Methods every instance has, watching the whole page, and custom geo
 
 # Instances
 
-Every function returns an instance. These work on all of them, except that drop zones only have `enabled`, `updateOptions` and `destroy`.
+Every function returns an instance. These work on all of them, except that drop zones and viewports only have `enabled`, `updateOptions` and `destroy`.
 
 | Member                                | What it does                                                                                 |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- |

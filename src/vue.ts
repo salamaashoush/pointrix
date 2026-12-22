@@ -51,6 +51,10 @@ export const useResizable = /* @__PURE__ */ createComposable(binders.resizable)
 export const useGesturable = /* @__PURE__ */ createComposable(binders.gesturable)
 export const useDropzone = /* @__PURE__ */ createComposable(binders.dropzone)
 export const useSortable = /* @__PURE__ */ createComposable(binders.sortable)
+export const useRotatable = /* @__PURE__ */ createComposable(binders.rotatable)
+export const useSelectable = /* @__PURE__ */ createComposable(binders.selectable)
+export const useViewport = /* @__PURE__ */ createComposable(binders.viewport)
+export const useCanvasDrag = /* @__PURE__ */ createComposable(binders.canvasDrag)
 /** Drag, resize and gesture on one element. Turning an option on or off adds or removes that part. */
 export const useInteractable = /* @__PURE__ */ createComposable(binders.interactable)
 
@@ -96,6 +100,9 @@ export const vResizable = /* @__PURE__ */ createDirective(binders.resizable)
 export const vGesturable = /* @__PURE__ */ createDirective(binders.gesturable)
 export const vDropzone = /* @__PURE__ */ createDirective(binders.dropzone)
 export const vSortable = /* @__PURE__ */ createDirective(binders.sortable)
+export const vRotatable = /* @__PURE__ */ createDirective(binders.rotatable)
+export const vSelectable = /* @__PURE__ */ createDirective(binders.selectable)
+export const vViewport = /* @__PURE__ */ createDirective(binders.viewport)
 export const vInteractable = /* @__PURE__ */ createDirective(binders.interactable)
 
 /** Registers every directive: `app.use(PointrixPlugin)`. */
@@ -106,6 +113,9 @@ export const PointrixPlugin = {
     app.directive('gesturable', vGesturable)
     app.directive('dropzone', vDropzone)
     app.directive('sortable', vSortable)
+    app.directive('rotatable', vRotatable)
+    app.directive('selectable', vSelectable)
+    app.directive('viewport', vViewport)
     app.directive('interactable', vInteractable)
   },
 }
@@ -126,4 +136,11 @@ export type {
   DropEvent,
   SortEvent,
   SortTransferEvent,
+  RotateOptions,
+  RotateEvent,
+  SelectOptions,
+  ViewportOptions,
+  View,
+  CanvasDragOptions,
+  CanvasDragEvent,
 } from './index'

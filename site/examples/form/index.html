@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fields on a document · pointrix</title>
+    <meta
+      name="description"
+      content="Drag fields onto the pages of a contract, line them up, and get their places as data."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/form/" />
+    <meta property="og:title" content="Fields on a document · pointrix" />
+    <meta
+      property="og:description"
+      content="Drag fields onto the pages of a contract, line them up, and get their places as data."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/form.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app form">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Fields on a document</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/form.ts">Source</a>
+      </nav>
+    </header>
+    <main class="papers">
+      <aside class="panel">
+        <fieldset class="people">
+          <legend>For</legend>
+          <div class="choices">
+            <label><input type="radio" name="who" value="Tenant" checked /><span>Tenant</span></label>
+            <label><input type="radio" name="who" value="Owner" /><span>Owner</span></label>
+          </div>
+        </fieldset>
+        <h2>Fields</h2>
+        <div class="tools">
+          <button type="button" class="tool" data-kind="signature">Signature</button
+          ><button type="button" class="tool" data-kind="name">Full name</button
+          ><button type="button" class="tool" data-kind="date">Date</button
+          ><button type="button" class="tool" data-kind="text">Text</button
+          ><button type="button" class="tool" data-kind="check">Checkbox</button>
+        </div>
+        <p class="small">Drag one onto a page, or press it. Delete takes the chosen one away.</p>
+        <button type="button" class="button" id="preview">Fill in</button>
+        <details>
+          <summary><span id="count"></span> as data</summary>
+          <div class="live">
+            <button type="button" class="copy" id="copy">Copy</button>
+            <pre id="data" tabindex="0"></pre>
+          </div>
+        </details>
+      </aside>
+      <div id="paper" tabindex="0" role="region" aria-label="Document">
+        <article class="sheet-page" aria-label="Page 1">
+          <h2>Rental of a rowing boat</h2>
+          <p>Between the owner and the tenant named here.</p>
+          <p style="top: 20%">Name of the tenant</p>
+          <p style="top: 20%; left: 60%">First day</p>
+          <p style="top: 31%">
+            The owner lends the rowing boat named below to the tenant for the season, together with two oars and a
+            cover. The boat stays at the jetty when it is not in use.
+          </p>
+          <p style="top: 42%">
+            The tenant returns it clean and dry, and tells the owner about any damage on the same day. Small repairs are
+            paid by the tenant, and large ones by whoever caused them.
+          </p>
+          <p style="top: 53%">
+            Children under twelve wear a life jacket. Nobody rows after sunset, or when the red flag is up at the
+            harbour.
+          </p>
+          <p style="top: 61.8%; left: 15%">I have read the rules of the harbour.</p>
+          <p style="top: 72%">
+            The deposit is paid back within a week after the last day of the season, less the cost of what is missing.
+          </p>
+        </article>
+        <article class="sheet-page" aria-label="Page 2">
+          <h2>Signatures</h2>
+          <p style="top: 14%">
+            Both sides sign below. Each of them gets a copy, and the harbour office keeps a third one until the end of
+            the season.
+          </p>
+          <p style="top: 31%">Tenant</p>
+          <p style="top: 31%; left: 56%">Owner</p>
+          <p style="top: 48%">Changes to this agreement are only valid when they are in writing.</p>
+        </article>
+      </div>
+      <div id="lines" aria-hidden="true"></div>
+    </main>
+    <script type="module" src="/src/examples/form.ts"></script>
+  </body>
+</html>

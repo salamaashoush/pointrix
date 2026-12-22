@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
-import { PAGES, docs } from './build/docs'
+import { EXAMPLES, PAGES, docs } from './build/docs'
 
 const at = (path: string) => resolve(import.meta.dirname, path)
 
@@ -15,7 +15,12 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     rollupOptions: {
-      input: [at('index.html'), at('404.html'), ...PAGES.map((p) => at(`docs/${p}/index.html`))],
+      input: [
+        ...['', ...EXAMPLES.map((e) => `${e}/`)].map((e) => at(`examples/${e}index.html`)),
+        at('index.html'),
+        at('404.html'),
+        ...PAGES.map((p) => at(`docs/${p}/index.html`)),
+      ],
     },
   },
 })

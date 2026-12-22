@@ -28,6 +28,10 @@ export const resizable = /* @__PURE__ */ action(binders.resizable)
 export const gesturable = /* @__PURE__ */ action(binders.gesturable)
 export const dropzone = /* @__PURE__ */ action(binders.dropzone)
 export const sortable = /* @__PURE__ */ action(binders.sortable)
+export const rotatable = /* @__PURE__ */ action(binders.rotatable)
+export const selectable = /* @__PURE__ */ action(binders.selectable)
+export const viewport = /* @__PURE__ */ action(binders.viewport)
+export const canvasDrag = /* @__PURE__ */ action(binders.canvasDrag)
 export const interactable = /* @__PURE__ */ action(binders.interactable)
 
 export type {
@@ -46,4 +50,11 @@ export type {
   DropEvent,
   SortEvent,
   SortTransferEvent,
+  RotateOptions,
+  RotateEvent,
+  SelectOptions,
+  ViewportOptions,
+  View,
+  CanvasDragOptions,
+  CanvasDragEvent,
 } from './index'

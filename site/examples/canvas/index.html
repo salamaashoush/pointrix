@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Node editor on a canvas · pointrix</title>
+    <meta
+      name="description"
+      content="Nodes and wires drawn on a 2D canvas, with nothing in the page but one element."
+    />
+    <link rel="canonical" href="https://salamaashoush.github.io/pointrix/examples/canvas/" />
+    <meta property="og:title" content="Node editor on a canvas · pointrix" />
+    <meta
+      property="og:description"
+      content="Nodes and wires drawn on a 2D canvas, with nothing in the page but one element."
+    />
+    <meta property="og:image" content="https://salamaashoush.github.io/pointrix/examples/canvas.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/examples/examples.css" />
+  </head>
+  <body class="app canvas">
+    <header class="bar">
+      <a class="mark" href="/">pointrix</a>
+      <h1>Node editor on a canvas</h1>
+      <nav aria-label="Site">
+        <a href="/examples/">Examples</a>
+        <a href="https://github.com/salamaashoush/pointrix/blob/main/site/src/examples/canvas.ts">Source</a>
+      </nav>
+    </header>
+    <main class="full">
+      <canvas aria-label="Nodes"></canvas>
+      <p class="tips">
+        Pull a wire from a dot on the right of a node. Drag the background to pan, and pinch or hold Ctrl to zoom. There
+        is one element here, and <a href="/docs/canvas/">canvasDrag</a> does the rest.
+      </p>
+      <button type="button" class="button float" id="fit">Show all</button>
+    </main>
+    <script type="module" src="/src/examples/canvas.ts"></script>
+  </body>
+</html>

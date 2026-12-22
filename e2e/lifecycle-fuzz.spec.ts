@@ -116,6 +116,8 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
     cancelledSince: boolean
   }
   const all: Tracked[] = []
+  const thing = { x: 0, y: 0 }
+  let finding = false
   let depth = 0
   let quiet = false
 
@@ -175,7 +177,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
       else if (what === 'disable') t.i.enabled = false
       else if (what === 'enable') t.i.enabled = true
       else if (what === 'grab') {
-        if (t.i.grab()) t.i.moveBy(30, 40)
+        if (t.i.grab(t.kind === 'sort' ? t.el.children[0] : undefined)) t.i.moveBy(30, 40)
       } else if (what === 'release') t.i.release()
       else if (what === 'reflow') t.i.reflow()
       else if (what === 'options') t.i.updateOptions({ threshold: pick([0, 3]), holdDelay: pick([0, 0, 50]) })
@@ -259,7 +261,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
               ...o,
               modifiers,
               droppable: chance(0.7),
-              group: chance(0.4) ? 'g' : undefined,
+              into: chance(0.4) ? pointrix.lists('g') : undefined,
               overlay: preview(),
               render: chance(0.1) ? () => {} : undefined,
               startAxis: chance(0.1) ? pick(['x', 'y']) : undefined,
@@ -290,25 +292,47 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
                   onGestureMove: on('gesture', 'move'),
                   onGestureEnd: on('gesture', 'end'),
                 })
-              : pointrix.sortable(el, {
-                  threshold: o.threshold,
-                  holdDelay: o.holdDelay,
-                  group: 'g',
-                  droppable: chance(0.5),
-                  overlay: preview(),
-                  swap: chance(0.2),
-                  onSortStart: on('sort', 'begin'),
-                  onSort: on('sort', 'sort'),
-                  onSortEnd: on('sort', 'done'),
-                  onSortCancel: on('sort', 'undone'),
-                  onAdd: on('sort', 'add'),
-                  onRemove: on('sort', 'remove'),
-                })
+              : kind === 'rotate'
+                ? pointrix.rotatable(el, {
+                    ...o,
+                    handle: chance(0.5) ? 'span' : undefined,
+                    snap: chance(0.3) ? 15 : undefined,
+                    onRotateStart: on('rotate', 'start'),
+                    onRotateMove: on('rotate', 'move'),
+                    onRotateEnd: on('rotate', 'end'),
+                  })
+                : kind === 'select'
+                  ? pointrix.selectable(el, { ...o, items: 'span', onSelect: on('select', 'select') })
+                  : kind === 'canvas'
+                    ? pointrix.canvasDrag(el, {
+                        threshold: o.threshold,
+                        holdDelay: o.holdDelay,
+                        momentum: chance(0.4),
+                        pick: () => (finding || chance(0.8) ? thing : null),
+                        render: ({ x, y }: any) => Object.assign(thing, { x, y }),
+                        onDragStart: on('drag', 'start'),
+                        onDragMove: on('drag', 'move'),
+                        onDragEnd: on('drag', 'end'),
+                      })
+                    : pointrix.sortable(el, {
+                        threshold: o.threshold,
+                        holdDelay: o.holdDelay,
+                        group: 'g',
+                        droppable: chance(0.5),
+                        overlay: preview(),
+                        swap: chance(0.2),
+                        onSortStart: on('sort', 'begin'),
+                        onSort: on('sort', 'sort'),
+                        onSortEnd: on('sort', 'done'),
+                        onSortCancel: on('sort', 'undone'),
+                        onAdd: on('sort', 'add'),
+                        onRemove: on('sort', 'remove'),
+                      })
     all.push(t)
   }
   for (const el of [outer, inner]) {
-    for (const kind of ['pointrix', 'drag', 'resize', 'gesture'])
-      if (chance(kind === 'pointrix' ? 0.25 : 0.5)) make(kind, el)
+    for (const kind of ['pointrix', 'drag', 'resize', 'gesture', 'rotate', 'select', 'canvas'])
+      if (chance(['drag', 'resize', 'gesture'].includes(kind) ? 0.5 : 0.25)) make(kind, el)
   }
   if (chance(0.5)) make('drag', outer)
   make('sort', ul)
@@ -356,6 +380,7 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
     if (window.timers.size) fail('timer or frame at rest')
     if (document.querySelector('.pointrix-overlay')) fail('a copy is left at rest')
     if (document.querySelector('.sortable-placeholder')) fail('a placeholder is left at rest')
+    if (document.querySelector('body > div[aria-hidden]')) fail('a selection box is left at rest')
     if (document.querySelector('.held')) fail('dragClass is left at rest')
     quiet = false
   }
@@ -410,10 +435,11 @@ async function run([seed, mode, verbose]: [number, Mode, number]): Promise<strin
   quiet = true
   // Whatever happened, everything must still work.
   pointrix.setMaxInteractions(0)
+  finding = true
   for (const t of all) {
     if (t.dead || t.kind === 'sort' || !t.el.isConnected) continue
     t.i.enabled = true
-    t.i.updateOptions({ holdDelay: 0, threshold: 0 })
+    t.i.updateOptions({ holdDelay: 0, threshold: 0, ...(t.kind === 'rotate' && { handle: undefined }) })
     const was = t.fired
     const r = t.el.getBoundingClientRect()
     for (const other of all) if (other !== t && !other.dead && other.el === t.el) other.i.enabled = false

@@ -24,6 +24,7 @@ export interface AriaMessages {
   handle: string
   /** The size after a handle was moved with the keyboard, in pixels. */
   resized: (width: number, height: number) => string
+  turned: (degrees: number) => string
   /** Stands in for the label of an item without text. */
   item: (position: number) => string
 }
@@ -43,8 +44,9 @@ const defaultMessages: AriaMessages = {
   zone: 'drop zone',
   draggable: 'draggable',
   sortable: 'sortable',
-  handle: 'resize handle',
+  handle: 'handle',
   resized: (width, height) => `${width} by ${height}`,
+  turned: (degrees) => `${degrees} degrees`,
   item: (pos) => `Item ${pos}`,
 }
 
@@ -156,8 +158,11 @@ export function zoneName(el: HTMLElement): string {
   return el.getAttribute('aria-label') || text || messages.zone
 }
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]'
+
+/** A button hides what is inside from screen readers, so one with controls of its own is a group. */
 export function setDraggableAttrs(el: HTMLElement, keys = true): void {
-  describe(el, 'button', 'draggable', keys)
+  describe(el, el.querySelector(FOCUSABLE) ? 'group' : 'button', 'draggable', keys)
 }
 
 export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
@@ -166,8 +171,10 @@ export function setDraggingAttrs(el: HTMLElement, grabbed: boolean): void {
 
 export const clearDraggableAttrs = clear
 
-export function setHandleAttrs(el: HTMLElement): void {
+/** @param host what the handle belongs to, and may have become draggable before it had one */
+export function setHandleAttrs(el: HTMLElement, host: HTMLElement): void {
   describe(el, 'button', 'handle', false)
+  if (el !== host && added.get(host)?.includes('role')) set(host, { role: 'group' })
 }
 
 export const clearHandleAttrs = clear
