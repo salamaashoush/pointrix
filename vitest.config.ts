@@ -7,7 +7,7 @@ export default defineConfig({
     globals: true,
     server: { deps: { inline: [/solid-js/, /@solidjs/, /@barqjs/] } },
     environment: 'jsdom',
-    exclude: ['node_modules', 'dist', 'e2e'],
+    exclude: ['node_modules', 'dist', 'e2e', 'site'],
     coverage: {
       reporter: ['text', 'json', 'html'],
       exclude: ['node_modules/', 'dist/', '*.config.js', 'e2e/'],
